@@ -1,0 +1,22 @@
+[Desktop Entry]
+Type=Application
+Name=Cocktail Lemon
+GenericName=Minecraft Java Launcher
+GenericName[zh_CN]=Minecraft Java 版启动器
+Exec=@EXEC@
+Icon=@ID@
+StartupWMClass=@ID@
+Terminal=false
+Categories=Game;
+Keywords=Minecraft;Lemon;Cocktail;
+Actions=X11;Wayland;
+
+[Desktop Action X11]
+Name=Launch using X11
+Name[zh_CN]=使用 X11 启动
+Exec=@EXEC@ --backend x11
+
+[Desktop Action Wayland]
+Name=Launch using Wayland
+Name[zh_CN]=使用 Wayland 启动
+Exec=@EXEC@ --backend wayland

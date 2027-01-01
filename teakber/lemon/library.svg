@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900">
+  <rect x="0" y="0" width="1440" height="900" fill="#F6F6F3" stroke="none" stroke-width="1" />
+  <g transform="translate(55 20) scale(.95)">
+    <g>
+      <path d="M9 18C14 10 24 7.5 33 10L37 8Q41 6 43 10L44 16C48 29 36 43 21 44L15 43L10 45Q5 46 4 41L4 36Q1 27 9 18Z" fill="#FFE41E" stroke="#141414" stroke-width="3.4" />
+      <path d="M28 10C18 12 11 9 9 1Q23-2 28 10Z" fill="#141414" />
+      <path d="M10 31Q10 25 17 20" fill="none" stroke="#141414" stroke-width="3.4" stroke-linecap="square" />
+    </g>
+  </g>
+  <text x="114" y="53" fill="#141414" xml:space="preserve" font-family="Inter" font-weight="700" font-style="normal" font-size="24" letter-spacing="-1.25" text-anchor="start">Cocktail Lemon</text>
+  <path d="M56 87L1384 87" stroke="#141414" stroke-width="1.3" />
+  <g id="pageTitle">
+    <text x="53" y="197" fill="#141414" xml:space="preserve" font-family="Noto Sans CJK SC" font-weight="700" font-style="normal" font-size="62" letter-spacing="-3.3" text-anchor="start">实例库</text>
+    <text x="261" y="197" fill="#141414" xml:space="preserve" font-family="Bodoni Moda" font-weight="400" font-style="italic" font-size="78" letter-spacing="-4" text-anchor="start">Instances</text>
+    <g transform="translate(581 154)">
+      <rect x="-3.2760000000000002" y="-19.5" width="6.5520000000000005" height="39" fill="#FFE41E" stroke="none" stroke-width="0" transform="rotate(0)" />
+      <rect x="-3.2760000000000002" y="-19.5" width="6.5520000000000005" height="39" fill="#FFE41E" stroke="none" stroke-width="0" transform="rotate(45)" />
+      <rect x="-3.2760000000000002" y="-19.5" width="6.5520000000000005" height="39" fill="#FFE41E" stroke="none" stroke-width="0" transform="rotate(90)" />
+      <rect x="-3.2760000000000002" y="-19.5" width="6.5520000000000005" height="39" fill="#FFE41E" stroke="none" stroke-width="0" transform="rotate(135)" />
+    </g>
+    <g tabindex="0" role="button" class="touch " aria-label="导入配置" data-action="import">
+      <title>导入配置</title>
+      <rect x="1064" y="142" width="132" height="55" fill="#000" stroke="none" stroke-width="0" opacity="0" class="base" />
+      <rect x="1064.75" y="142.75" width="130.5" height="53.5" fill="none" stroke="#141414" stroke-width="1.5" />
+      <path transform="translate(1086.5 158.5) scale(0.875)" d="M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6" stroke="#141414" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" fill="none" />
+      <text x="1120" y="176" fill="#141414" xml:space="preserve" font-family="Noto Sans CJK SC" font-weight="700" font-style="normal" font-size="17" letter-spacing="0.4" text-anchor="start">导入</text>
+    </g>
+    <g tabindex="0" role="button" class="touch main-action" aria-label="新建实例" data-action="new">
+      <title>新建实例</title>
+      <rect x="1212" y="142" width="172" height="55" fill="#000" stroke="none" stroke-width="0" opacity="0" class="base" />
+      <rect x="1212" y="142" width="172" height="55" fill="#FFE41E" stroke="none" stroke-width="0" class="cta" />
+      <path transform="translate(1238.5 158.5) scale(0.875)" d="M3 12h18M12 3v18" stroke="rgb(20,20,20)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none" />
+      <text x="1274" y="176" fill="rgb(20,20,20)" xml:space="preserve" font-family="Noto Sans CJK SC" font-weight="700" font-style="normal" font-size="17" letter-spacing="0.4" text-anchor="start">新建实例</text>
+    </g>
+  </g>
+</svg>

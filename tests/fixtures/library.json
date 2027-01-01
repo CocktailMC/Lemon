@@ -1,0 +1,8 @@
+{
+  "setup_done":true, "current":0, "dark":false,
+  "profiles":[
+    {"version":"1.21.4","memory":6,"isolated":false},
+    {"version":"1.21.1","memory":4,"isolated":false},
+    {"version":"1.20.1","memory":8,"isolated":false}
+  ]
+}

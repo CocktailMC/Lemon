@@ -1,0 +1,2 @@
+[env]
+TESSEL_LIB_DIR = { value = "build/lemon", relative = true }
