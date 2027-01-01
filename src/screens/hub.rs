@@ -416,7 +416,11 @@ impl Screen {
                         "hub-find",
                     )
                 }
-                format!("Mojang   /   {} 个版本", rows.len())
+                format!(
+                    "Minecraft   /   {} 个版本   /   下载源 · {}",
+                    rows.len(),
+                    model.state.download_source.label()
+                )
             }
             Tab::Mods => {
                 let Some(profile) = current else {

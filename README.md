@@ -71,8 +71,18 @@ git config submodule.vendor/Tessel.url https://github.com/CocktailMC/Tessel.git
 
 ## 资源中心和设置
 
-- **Minecraft** 从 Mojang 加载正式版和快照。可输入版本号筛选，选择原版、Fabric、Quilt、Forge 或 NeoForge。点击加载器版本可更换兼容构建。NeoForge 优先展示正式构建，预览版保留 alpha 或 beta 标记。选择“创建并安装实例”，确认名称和目录隔离。游戏文件可复用，加载器依赖校验完成后才写入版本配置。完成后加入实例库，并保留原有实例选择。也可以从任务详情进入新实例。
-- **Forge 和 NeoForge** 从 [Forge](https://files.minecraftforge.net/net/minecraftforge/forge/) 或 [NeoForged](https://maven.neoforged.net/) 的官方仓库获取并校验安装器。Lemon 在临时目录运行安装器的客户端模式，保留原有启动器配置和同名游戏文件。使用新版安装器格式，旧版 Forge 从 1.12.2 的 14.23.5.2851 起筛选。NeoForge 1.20.1 单独命名，避免与 Forge 配置冲突。
+### Minecraft 下载源
+
+在“设置 → 启动器偏好 → Minecraft 下载源”中选择 **官方源**（默认）或 **BMCLAPI**。选择会自动保存到当前游戏根目录的 `lemon.json`。资源中心、安装确认页和任务中心会显示所选来源。新的下载和查询使用新来源，已排队和正在运行的安装沿用提交任务时的设置。
+
+[BMCLAPI](https://bmclapidoc.bangbang93.com/) 镜像由 bangbang93 提供。选择后，Lemon 优先通过镜像获取 Minecraft 版本清单、客户端、依赖、游戏资源及 Mojang Java 运行时。Fabric、Forge 和 NeoForge 的版本列表与支持的 Maven 文件也可使用镜像。镜像连接失败、清单解析失败或文件哈希不符时，Lemon 会尝试官方源。安装文件保留原始地址，切换下载源无需重装已有实例。
+
+Fabric 的启动配置、Quilt 专用接口、加载器的独立校验文件仍从上游获取。Microsoft 登录、Modrinth、Temurin JDK 和 Horizon 使用各自的服务，下载源设置不影响它们。
+
+### 安装与管理
+
+- **Minecraft** 按 Mojang 版本清单展示正式版和快照。可输入版本号筛选，选择原版、Fabric、Quilt、Forge 或 NeoForge。点击加载器版本可更换兼容构建。NeoForge 优先展示正式构建，预览版保留 alpha 或 beta 标记。选择“创建并安装实例”，确认名称和目录隔离。游戏文件可复用，加载器依赖校验完成后才写入版本配置。完成后加入实例库，并保留原有实例选择。也可以从任务详情进入新实例。
+- **Forge 和 NeoForge** 从 [Forge](https://files.minecraftforge.net/net/minecraftforge/forge/) 或 [NeoForged](https://maven.neoforged.net/) 的官方仓库读取 SHA-256，校验安装器后再执行。Lemon 在临时目录运行安装器的客户端模式，保留原有启动器配置和同名游戏文件。使用新版安装器格式，旧版 Forge 从 1.12.2 的 14.23.5.2851 起筛选。NeoForge 1.20.1 单独命名，避免与 Forge 配置冲突。
 - **Horizon / Rust** 在“资源中心 → Minecraft”中选择“Horizon / Rust”。Lemon 从 [官方发行页](https://github.com/horizon-rust/horizon/releases) 获取 Linux x86-64 启动器，校验 SHA-256 后，通过 [Horizon 命令行](https://github.com/horizon-rust/horizon/blob/main/docs/launcher-commands.md) 安装并检查游戏客户端。随后点击“打开 Horizon”，在 Horizon 中登录 Microsoft、准备资源和游玩。已有 Horizon 版本时只下载新版本，保留原来的实例选择。Lemon 托管的启动器位于 `$XDG_DATA_HOME/cocktail-lemon/horizon`，默认在 `~/.local/share` 下。游戏和存档由 Horizon 管理。实例库提供独立入口，Java 版模组、内存和离线会话不会转给 Horizon。
 - **Modrinth** 选定目标实例后搜索模组、资源包或光影。模组按游戏版本和加载器匹配，原版可安装资源包。点击“查看安装清单”会优先选择兼容的正式版，解析必要依赖。请核对清单再安装。下载文件会经过 SHA-512 和归档检查，同名但内容不同的文件会保留，已停用资源不会自动重新启用。安装完成后可通过任务详情进入该实例的本地资源。
 - **Java / JDK** 安装适用于 Linux x64 的 Eclipse Temurin JDK 8、16、17、21 或 25。下载自 Adoptium，校验 SHA-256 后解压到游戏目录下的 `runtime/temurin-版本`，不修改系统配置。可以为实例指定已安装的兼容版本或恢复自动匹配。启动时优先使用 `--java`，其次是实例指定的 JDK、匹配的托管 JDK、游戏自带运行环境、系统 Java。
@@ -117,6 +127,7 @@ git config submodule.vendor/Tessel.url https://github.com/CocktailMC/Tessel.git
 
 ```bash
 cargo run -- --install 1.21.1
+cargo run -- --install 1.21.1 --source bmclapi
 cargo run -- --list
 cargo run -- --profiles
 cargo run -- --instance profile-4 --play 1.21.1
@@ -128,7 +139,7 @@ cargo run -- --dir "$HOME/.minecraft" --java /usr/bin/java
 
 命令行默认使用 Microsoft 登录。`--local` 选择联网检测地区的本地账户，昵称优先使用 `--name`，其次使用已保存昵称，默认值为 `Player`。`--offline` 只恢复已验证的会话，不联网检测地区。两个参数不能同时使用，单独提供 `--name` 不会切换账户类型。
 
-直接执行 `target/debug/lemon` 也可以启动窗口。命令行 `--play` 不指定实例时使用共享目录，指定 `--instance` 时读取该卡片的目录模式和内存，显式 `--memory` 优先。可用 `--font` 指定中文字体文件。命令行安装也支持 `--install latest`。版本目录名需与 JSON 的 id 匹配。
+直接执行 `target/debug/lemon` 也可以启动窗口。命令行 `--play` 不指定实例时使用共享目录，指定 `--instance` 时读取该卡片的目录模式和内存，显式 `--memory` 优先。可用 `--font` 指定中文字体文件。命令行安装也支持 `--install latest`，默认沿用已保存的下载源。`--source official` 或 `--source bmclapi` 只对本次安装生效。版本目录名需与 JSON 的 id 匹配。
 
 继承式版本可以使用父版本的 JAR。启动时按加载器优先的顺序去除重复的 JAR 路径，Forge 和 NeoForge 的忽略列表使用实际客户端 JAR 文件名。启动失败时查看游戏目录中的 `lemon.log` 和终端输出。
 
@@ -140,6 +151,8 @@ cargo run -- --dir "$HOME/.minecraft" --java /usr/bin/java
 cargo test --locked
 cargo clippy --all-targets --locked -- -D warnings
 ```
+
+运行 `cargo test --locked live_bmclapi -- --ignored --nocapture` 可联网核对镜像清单、1.21.1 版本文件与加载器版本查询。
 
 原版下载使用 Mojang 版本清单，按 SHA-1 校验客户端、依赖、资源和运行时。安装中断后再次安装同一版本，会复用校验通过的文件。需要联网验证加载器、Modrinth 和 JDK 安装时运行 `cargo test --locked live_ -- --ignored --nocapture`。这些测试使用临时目录，会下载真实的加载器依赖、模组、Horizon 启动器与客户端和完整 JDK 17，不登录玩家账户。
 
@@ -157,6 +170,6 @@ LEMON_TEST_MC="$HOME/.lemon/minecraft" LEMON_TEST_VERSION=1.20.1 cargo test --lo
 
 ### 窗口操作验证
 
-构建后运行 `./tests/window.sh`。该测试另需 IceWM，在独立的 Xvfb 会话中验证 X11 窗口标识和图标、快速反向切页、任务中心返回、设置子页、实例目录和启动参数，以及窗口装饰、最大化与还原、最小化、双击顶栏、拖动、缩放、取消关闭和正常退出。测试使用独立的临时目录。
+构建后运行 `./tests/window.sh`。该测试另需 IceWM，在独立的 Xvfb 会话中验证 X11 窗口标识和图标、下载源切换和持久化、开源许可分页、快速反向切页、任务中心返回、设置子页、实例目录和启动参数，以及窗口装饰、最大化与还原、最小化、双击顶栏、拖动、缩放、取消关闭和正常退出。测试使用独立的临时目录。
 
 运行 `./tests/desktop.sh` 验证桌面入口和图标安装，并模拟 Wayland 无法连接时自动回退到 X11。该测试需要 Xvfb、xauth、xprop 和 desktop-file-validate，使用临时应用菜单。

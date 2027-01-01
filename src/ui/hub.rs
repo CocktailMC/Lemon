@@ -95,7 +95,8 @@ impl App {
             && let Some(g) = h.game()
         {
             let (i, id) = (h.loader, g.id.clone());
-            self.request(move || Ok(Reply::Builds(catalog::builds(i, &id)?)));
+            let source = self.state.download_source;
+            self.request(move || Ok(Reply::Builds(catalog::builds(i, &id, source)?)));
         }
         Ok(())
     }
@@ -103,6 +104,7 @@ impl App {
         self.artwork_dirty = true;
         let index = || -> Result<usize> { Ok(arg.parse()?) };
         let root = self.root.clone();
+        let source = self.state.download_source;
         let h = &mut self.view.hub;
         match key {
             "hub" => {
@@ -123,7 +125,7 @@ impl App {
                 self.view.resources.root = None;
                 match tab {
                     Tab::Game if h.games.is_empty() => {
-                        self.request(|| Ok(Reply::Games(catalog::games()?)))
+                        self.request(move || Ok(Reply::Games(catalog::games(source)?)))
                     }
                     Tab::Horizon => {
                         self.request(|| Ok(Reply::Horizon(horizon::status(&horizon::location()?)?)))
@@ -185,7 +187,7 @@ impl App {
                 if h.tab == Tab::Game {
                     h.games.clear();
                     h.loader = 0;
-                    self.request(|| Ok(Reply::Games(catalog::games()?)));
+                    self.request(move || Ok(Reply::Games(catalog::games(source)?)));
                 } else {
                     self.load_projects()?
                 }
@@ -213,7 +215,7 @@ impl App {
                 h.page = 0;
                 h.pick = 0;
                 if leaving_horizon && h.games.is_empty() {
-                    self.request(|| Ok(Reply::Games(catalog::games()?)));
+                    self.request(move || Ok(Reply::Games(catalog::games(source)?)));
                 } else {
                     self.engines()?
                 }
@@ -270,7 +272,7 @@ impl App {
                 let java = self.java.clone();
                 self.show("");
                 self.queue.submit(
-                    format!("安装实例 · {}", p.name),
+                    format!("安装实例 · {} · {}", p.name, source.label()),
                     Work::Instance(p.version.clone(), loader, build.clone()),
                     move |r| {
                         p.version = catalog::create(
@@ -279,6 +281,7 @@ impl App {
                             loader,
                             &build,
                             java.as_deref(),
+                            source,
                             |s| r.progress(s),
                         )?;
                         Ok(Effect::Created(p))
@@ -392,7 +395,10 @@ impl App {
                 p.toggle(204., "独立存放存档和模组", "isolate", self.draft.isolated);
                 p.add(
                     Rect(24., 257., 488., 36.),
-                    "安装后将选中此实例，可以在启动台调整内存。",
+                    &format!(
+                        "下载源 · {}     /     安装后可在启动台调整内存。",
+                        self.state.download_source.label()
+                    ),
                     Kind::Note,
                     "",
                 );

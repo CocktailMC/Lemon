@@ -85,7 +85,7 @@ impl Kind {
         Ok(items.into_iter().map(|(_, _, s)| s.to_string()).collect())
     }
 
-    pub(super) fn builds(self, game: &str) -> Result<Vec<String>> {
+    pub(super) fn builds(self, downloads: &Downloads, game: &str) -> Result<Vec<String>> {
         ensure!(catalog::token(game), "无效游戏版本");
         let url = match self {
             Self::Forge => {
@@ -98,7 +98,10 @@ impl Kind {
                 "https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge"
             }
         };
-        self.parse(game, &manifest(&client(), url)?)
+        if self == Self::Neo {
+            return downloads.neo_versions(url, game, |data| self.parse(game, data));
+        }
+        downloads.request(url, |agent, url| self.parse(game, &manifest(agent, url)?))
     }
 
     fn url(self, game: &str, build: &str) -> Result<String> {
@@ -130,13 +133,13 @@ impl Kind {
 
     pub(super) fn install(
         self,
+        downloads: &Downloads,
         root: &Path,
         game: &str,
         build: &str,
         java: Option<&Path>,
         progress: &(dyn Fn(String) + Sync),
     ) -> Result<String> {
-        let agent = client();
         let url = self.url(game, build)?;
         let _lock = lock_target(root, &format!("forge-{game}-{build}-{url}"))?;
         let root = root.canonicalize()?;
@@ -151,7 +154,8 @@ impl Kind {
         };
         progress(format!("校验 {label} {build} 安装器…"));
         let jar = stage.join("installer.jar");
-        let checksum = agent
+        let checksum = downloads
+            .official
             .get(format!("{url}.sha256"))
             .call()?
             .into_body()
@@ -163,15 +167,17 @@ impl Kind {
             .next()
             .context("缺少安装器校验值")?
             .to_ascii_lowercase();
-        download_verified(
-            &agent,
-            &url,
-            &hash,
-            None,
-            &mut File::create(&jar)?,
-            label,
-            progress,
-        )?;
+        downloads.request(&url, |agent, endpoint| {
+            download_verified(
+                agent,
+                endpoint,
+                &hash,
+                None,
+                &mut File::create(&jar)?,
+                label,
+                progress,
+            )
+        })?;
         let spec = installer_info(&jar, "install_profile.json")?;
         let profile = installer_info(&jar, "version.json")?;
         let raw_id = field(&profile, "id")?;
@@ -218,7 +224,7 @@ impl Kind {
         )?;
         let libs = stage.join("libraries");
         prefetch(
-            &agent,
+            downloads,
             &root.join("libraries"),
             &libs,
             [&spec, &profile],
@@ -292,7 +298,7 @@ fn installer_info(jar: &Path, name: &str) -> Result<Value> {
 // Seed the official installer's cache from its own manifests. Only verified
 // artifacts are placed there. Generated and embedded files are its responsibility.
 fn prefetch(
-    agent: &Agent,
+    downloads: &Downloads,
     cache: &Path,
     libs: &Path,
     docs: [&Value; 2],
@@ -321,7 +327,7 @@ fn prefetch(
     }
     progress("检查已安装的加载器依赖…".into());
     let mut batch = Batch {
-        agent,
+        downloads,
         progress,
         files: Vec::new(),
     };
@@ -427,7 +433,13 @@ mod tests {
             "path":"item.jar","url":"https://maven.minecraftforge.net/item.jar",
             "sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"
         }}}]});
-        prefetch(&client(), &cache, &stage, [&spec, &spec], &|_| {})?;
+        prefetch(
+            &Downloads::new(Source::Official),
+            &cache,
+            &stage,
+            [&spec, &spec],
+            &|_| {},
+        )?;
         fs::write(stage.join("item.jar"), b"changed")?;
         assert_eq!(fs::read(cache.join("item.jar"))?, b"abc");
         Ok(())
@@ -474,10 +486,16 @@ mod tests {
         }
         let java = crate::game::java_path(&src, &vanilla, None);
         for loader in [3, 4] {
-            let build = catalog::builds(loader, &game)?.remove(0);
-            let id = catalog::create(root, &game, loader, &build, Some(&java), |s| {
-                println!("{s}")
-            })?;
+            let build = catalog::builds(loader, &game, Source::Official)?.remove(0);
+            let id = catalog::create(
+                root,
+                &game,
+                loader,
+                &build,
+                Some(&java),
+                Source::Official,
+                |s| println!("{s}"),
+            )?;
             let cmd = crate::game::Launch {
                 root,
                 dir: root,

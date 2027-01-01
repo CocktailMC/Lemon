@@ -9,8 +9,15 @@ pub struct Game {
     pub snapshot: bool,
 }
 
-pub fn games() -> Result<Vec<Game>> {
-    let doc = manifest(&client(), VERSIONS)?;
+pub fn games(source: Source) -> Result<Vec<Game>> {
+    Downloads::new(source).request(VERSIONS, |agent, url| {
+        let doc = manifest(agent, url)?;
+        version_entry(&doc, "latest")?;
+        parse_games(&doc)
+    })
+}
+
+fn parse_games(doc: &Value) -> Result<Vec<Game>> {
     let mut out = vec![];
     for item in doc["versions"].as_array().context("无法读取游戏列表")? {
         let snapshot = match field(item, "type")? {
@@ -47,11 +54,17 @@ pub(super) fn token(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b".-_+".contains(&b))
 }
-pub fn builds(loader: usize, game: &str) -> Result<Vec<String>> {
+pub fn builds(loader: usize, game: &str, source: Source) -> Result<Vec<String>> {
+    let downloads = Downloads::new(source);
     if let Some(kind) = forge::Kind::from_index(loader) {
-        return kind.builds(game);
+        return kind.builds(&downloads, game);
     }
-    let response = manifest(&client(), &endpoint(loader, game)?)?;
+    downloads.request(&endpoint(loader, game)?, |agent, url| {
+        parse_builds(&manifest(agent, url)?)
+    })
+}
+
+fn parse_builds(response: &Value) -> Result<Vec<String>> {
     let mut list: Vec<String> = response
         .as_array()
         .context("加载器列表无效")?
@@ -113,15 +126,16 @@ pub fn create(
     loader: usize,
     build: &str,
     java: Option<&Path>,
+    source: Source,
     progress: impl Fn(String) + Sync,
 ) -> Result<String> {
-    let agent = client();
+    let downloads = Downloads::new(source);
     let forge = forge::Kind::from_index(loader);
     let profile = if loader != 0 && forge.is_none() {
         ensure!(token(build), "请选择加载器版本");
         progress("读取加载器配置…".into());
         let data = manifest(
-            &agent,
+            &downloads.official,
             &format!("{}/{build}/profile/json", endpoint(loader, game)?),
         )?;
         ensure!(
@@ -135,10 +149,10 @@ pub fn create(
         None
     };
     if !installed(root)?.iter().any(|id| id == game) {
-        install(root, game, &progress)?;
+        install(root, game, source, &progress)?;
     }
     if let Some(kind) = forge {
-        return kind.install(root, game, build, java, &progress);
+        return kind.install(&downloads, root, game, build, java, &progress);
     }
     let Some(data) = profile else {
         return Ok(game.into());
@@ -158,8 +172,8 @@ pub fn create(
             i + 1,
             libs.len()
         ));
-        let (info, path) = library(&agent, lib)?;
-        fetch(&agent, &info, &root.join("libraries").join(path))?;
+        let (info, path) = library(&downloads.official, lib)?;
+        fetch(&downloads, &info, &root.join("libraries").join(path))?;
     }
     // Publish the profile only after every dependency passes verification.
     let temp = tempfile::tempdir_in(root.join("versions"))?;
@@ -180,17 +194,23 @@ mod tests {
     #[test]
     #[ignore = "live loader repositories"]
     fn live_loaders() -> Result<()> {
-        assert!(games()?.iter().any(|g| g.id == "1.20.1"));
+        assert!(games(Source::Official)?.iter().any(|g| g.id == "1.20.1"));
         let temp = tempfile::tempdir()?;
         let dir = temp.path().join("versions/1.20.1");
         fs::create_dir_all(&dir)?;
         fs::write(dir.join("1.20.1.json"), br#"{"id":"1.20.1"}"#)?;
         File::create(dir.join("1.20.1.jar"))?;
         for loader in [1, 2] {
-            let build = builds(loader, "1.20.1")?.remove(0);
-            let id = create(temp.path(), "1.20.1", loader, &build, None, |s| {
-                println!("{s}")
-            })?;
+            let build = builds(loader, "1.20.1", Source::Official)?.remove(0);
+            let id = create(
+                temp.path(),
+                "1.20.1",
+                loader,
+                &build,
+                None,
+                Source::Official,
+                |s| println!("{s}"),
+            )?;
             println!("{id}");
             assert!(installed(temp.path())?.contains(&id));
         }

@@ -27,4 +27,6 @@ xvfb-run -a -s '-screen 0 1440x900x24' bash -eu -c '
     LEMON_TEST_XVFB=1 build/window-check
     wait "$pid"
     pid=
+    target/debug/lemon --dir "$dir" --profiles | grep -q "\"download_source\":\"bmclapi\""
+    echo "ok  BMCLAPI preference survives restart"
 '

@@ -426,6 +426,10 @@ impl Screen {
         self.line(426, 333, 1384, 333, L, 1.);
         for (i, (name, note)) in [
             (
+                "Minecraft 下载源",
+                "BMCLAPI 镜像由 bangbang93 提供。镜像不可用时自动回退到官方源。",
+            ),
+            (
                 "记住上次选择的实例",
                 "再次打开启动器时，自动选中上次使用的实例。",
             ),
@@ -439,33 +443,36 @@ impl Screen {
         .iter()
         .enumerate()
         {
-            let y = 333 + 120 * i as i32;
-            self.text(426, y + 52, name, "B19", K);
-            self.text(426, y + 84, note, "C15", G);
-            if i < 3 {
-                self.line(426, y + 120, 1384, y + 120, L, 1.)
+            let y = 333 + 96 * i as i32;
+            self.text(426, y + 40, name, "B19", K);
+            self.text(426, y + 70, note, "C15", G);
+            if i < 4 {
+                self.line(426, y + 96, 1384, y + 96, L, 1.)
             }
         }
-        self.switch(1348, 393, state.remember, "remember");
-        self.switch(1348, 513, state.reduce_motion, "reduce");
+        let mirror = state.download_source == crate::install::Source::Bmclapi;
+        self.action_box(1160, 358, 112, "官方源", "source:official", !mirror);
+        self.action_box(1272, 358, 112, "BMCLAPI", "source:bmclapi", mirror);
+        self.switch(1348, 477, state.remember, "remember");
+        self.switch(1348, 573, state.reduce_motion, "reduce");
         for (x, key, label, on) in [
             (1160, "grid", "卡片", state.default_grid),
             (1272, "list", "列表", !state.default_grid),
         ] {
             if on {
-                self.fill(x, 609, 112, 48, K)
+                self.fill(x, 645, 112, 48, K)
             } else {
-                self.border(x, 609, 112, 48, "#90928E", 1.)
+                self.border(x, 645, 112, 48, "#90928E", 1.)
             }
             let ink = if on { P } else { K };
-            self.icon(key, x + 30, 633, 18, ink, "none");
-            self.text(x + 49, 639, label, "B15", ink);
-            self.hit(x, 609, 112, 48, &format!("layout:{key}"))
+            self.icon(key, x + 30, 669, 18, ink, "none");
+            self.text(x + 49, 675, label, "B15", ink);
+            self.hit(x, 645, 112, 48, &format!("layout:{key}"))
         }
-        self.border(1160, 729, 224, 48, "#999B93", 1.2);
-        self.text(1181, 759, SORT[state.default_sort], "C16", K);
-        self.icon("down", 1356, 753, 17, K, "none");
-        self.hit(1160, 729, 224, 48, "prefsort");
+        self.border(1160, 741, 224, 48, "#999B93", 1.2);
+        self.text(1181, 771, SORT[state.default_sort], "C16", K);
+        self.icon("down", 1356, 765, 17, K, "none");
+        self.hit(1160, 741, 224, 48, "prefsort");
     }
     fn about(&mut self) {
         self.text(422, 380, "Cocktail", "H110", K);

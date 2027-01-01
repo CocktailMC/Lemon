@@ -227,14 +227,18 @@ impl App {
         self.show("");
         self.artwork_dirty = true;
         if download {
+            let source = self.state.download_source;
             self.queue.submit(
-                format!("安装游戏 · {}", profile.name),
+                format!("安装游戏 · {} · {}", profile.name, source.label()),
                 Work::Version(profile.id),
                 move |report| {
                     let version = if latest { "latest" } else { &profile.version };
-                    Ok(Effect::Installed(install::install(&root, version, |s| {
-                        report.progress(s)
-                    })?))
+                    Ok(Effect::Installed(install::install(
+                        &root,
+                        version,
+                        source,
+                        |s| report.progress(s),
+                    )?))
                 },
             );
         } else {

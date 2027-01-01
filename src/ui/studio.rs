@@ -5,6 +5,24 @@ use crate::{
 };
 
 impl App {
+    fn set_source(&mut self, source: install::Source) {
+        if self.state.download_source == source {
+            return;
+        }
+        self.state.download_source = source;
+        let hub = &mut self.view.hub;
+        hub.games.clear();
+        hub.builds.clear();
+        if hub.tab == Tab::Game {
+            self.queue.discard_waiting(self.online.take());
+            hub.loading = false;
+            hub.error.clear();
+            hub.loader = 0;
+            hub.page = 0;
+            hub.pick = 0;
+        }
+    }
+
     pub(super) fn sync_resources(&mut self) -> Result<()> {
         if self.view.route != Page::Resources || self.view.hub.tab == Tab::Local {
             self.queue.discard_waiting(self.online.take());
@@ -159,6 +177,11 @@ impl App {
                 }
             }
             "reduce" => self.state.reduce_motion = !self.state.reduce_motion,
+            "source" => self.set_source(match arg {
+                "official" => install::Source::Official,
+                "bmclapi" => install::Source::Bmclapi,
+                _ => anyhow::bail!("未知下载源"),
+            }),
             "layout" => {
                 self.state.default_grid = arg == "grid";
                 self.view.library.grid = self.state.default_grid;
@@ -176,6 +199,7 @@ impl App {
                     self.state.default_grid = false;
                     self.state.remember = true;
                     self.state.reduce_motion = false;
+                    self.set_source(install::Source::Official);
                     self.view.library = Library::default();
                 } else {
                     let p = &mut self.state.profiles[i];
@@ -352,7 +376,7 @@ impl App {
                         Memory::preset(p.id)
                     )
                 } else {
-                    "恢复记忆选项、动态效果、默认视图和排序。保留当前主题和各实例的设置。".into()
+                    "恢复官方下载源、记忆选项、动态效果、默认视图和排序。保留当前主题和各实例的设置。".into()
                 };
                 panel.add(Rect(24., 124., 488., 144.), &msg, Kind::Label, "");
                 panel.button(24., 316., 236., "取消", "close", false);

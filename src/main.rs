@@ -51,6 +51,9 @@ struct Args {
     local: bool,
     #[arg(long, group = "action")]
     install: Option<String>,
+    /// 本次游戏安装的下载源，省略时沿用启动器偏好
+    #[arg(long, value_enum, requires = "install")]
+    source: Option<install::Source>,
     #[arg(long, group = "action")]
     profiles: bool,
     #[arg(long)]
@@ -86,7 +89,14 @@ fn main() -> Result<()> {
         return Ok(());
     }
     if let Some(id) = opts.install {
-        println!("{}", install::install(&root, &id, |s| println!("{s}"))?);
+        let source = match opts.source {
+            Some(source) => source,
+            None => Settings::load(&root)?.download_source,
+        };
+        println!(
+            "{}",
+            install::install(&root, &id, source, |s| println!("{s}"))?
+        );
         return Ok(());
     }
     if let Some(version) = opts.play {

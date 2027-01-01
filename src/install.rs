@@ -4,11 +4,14 @@ mod forge;
 pub mod horizon;
 pub mod jdk;
 pub mod modrinth;
+mod source;
 use crate::{game::allowed, profiles::valid_id};
 use anyhow::{Context, Result, ensure};
 use rayon::prelude::*;
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
+use source::Downloads;
+pub use source::Source;
 use std::{
     fs::{self, File},
     io::{self, Read},
@@ -27,7 +30,11 @@ const VERSIONS: &str = "https://piston-meta.mojang.com/mc/game/version_manifest_
 const JAVA: &str = "https://launchermeta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 
 fn client() -> Agent {
-    Agent::config_builder()
+    make_client(false)
+}
+
+fn make_client(mirror: bool) -> Agent {
+    let mut builder = Agent::config_builder()
         .user_agent(concat!("CocktailMC/Lemon/", env!("CARGO_PKG_VERSION")))
         .https_only(true)
         .tls_config(
@@ -36,9 +43,14 @@ fn client() -> Agent {
                 .build(),
         )
         .timeout_global(Some(Duration::from_secs(180)))
-        .timeout_per_read(Some(Duration::from_secs(30)))
-        .build()
-        .into()
+        .timeout_per_read(Some(Duration::from_secs(30)));
+    if mirror {
+        builder = builder
+            .timeout_connect(Some(Duration::from_secs(6)))
+            .timeout_recv_response(Some(Duration::from_secs(10)))
+            .timeout_per_read(Some(Duration::from_secs(12)));
+    }
+    builder.build().into()
 }
 
 // Locks are scoped to files that can actually collide, including across processes.
@@ -120,7 +132,7 @@ fn verify(p: &Path, expected: &str) -> Result<bool> {
     Ok(format!("{:x}", sha.finalize()) == expected)
 }
 
-fn fetch(agent: &Agent, info: &Value, to: &Path) -> Result<()> {
+fn fetch(downloads: &Downloads, info: &Value, to: &Path) -> Result<()> {
     let sha = field(info, "sha1")?;
     let url = field(info, "url")?;
     ensure!(
@@ -132,7 +144,7 @@ fn fetch(agent: &Agent, info: &Value, to: &Path) -> Result<()> {
     }
     let parent = to.parent().context("下载目录无效")?;
     fs::create_dir_all(parent)?;
-    let download = || -> Result<()> {
+    let download = |agent: &Agent, url: &str| -> Result<()> {
         let mut tmp = NamedTempFile::new_in(parent)?;
         let body = agent.get(url).call()?.into_body();
         let size = info["size"].as_u64().unwrap_or(512 << 20);
@@ -144,13 +156,14 @@ fn fetch(agent: &Agent, info: &Value, to: &Path) -> Result<()> {
         tmp.persist(to)?;
         Ok(())
     };
-    download()
-        .or_else(|_| download())
+    downloads
+        .request(url, download)
+        .or_else(|_| download(&downloads.official, url))
         .with_context(|| format!("无法下载 {}", to.display()))
 }
 
 struct Batch<'a> {
-    agent: &'a Agent,
+    downloads: &'a Downloads,
     progress: &'a (dyn Fn(String) + Sync),
     files: Vec<(Value, PathBuf)>,
 }
@@ -162,7 +175,7 @@ impl Batch<'_> {
         self.files
             .par_iter()
             .try_for_each(|(info, path)| -> Result<()> {
-                fetch(self.agent, info, path)?;
+                fetch(self.downloads, info, path)?;
                 let n = count.fetch_add(1, Ordering::Relaxed) + 1;
                 if n.is_multiple_of(20) || n == total {
                     (self.progress)(format!("{label}  {n} / {total}"))
@@ -181,13 +194,14 @@ impl Batch<'_> {
             .join(component)
             .join("linux")
             .join(component);
-        let runtimes = manifest(self.agent, JAVA)?;
+        let runtime_info = self.downloads.request(JAVA, |agent, url| {
+            let runtimes = manifest(agent, url)?;
+            let info = &runtimes["linux"][component][0]["manifest"];
+            validate_package(info)?;
+            Ok(info.clone())
+        })?;
         let file = base.join("manifest.json");
-        fetch(
-            self.agent,
-            &runtimes["linux"][component][0]["manifest"],
-            &file,
-        )?;
+        fetch(self.downloads, &runtime_info, &file)?;
         let runtime: Value = serde_json::from_reader(File::open(file)?)?;
         let entries = runtime["files"].as_object().context("Java 文件清单无效")?;
         let mut executables = vec![];
@@ -227,7 +241,7 @@ impl Batch<'_> {
         let _lock = lock_target(root, &format!("assets-{id}"))?;
         let base = root.join("assets");
         let path = base.join("indexes").join(format!("{id}.json"));
-        fetch(self.agent, info, &path)?;
+        fetch(self.downloads, info, &path)?;
         let data: Value = serde_json::from_reader(File::open(path)?)?;
         let mut seen = std::collections::HashSet::new();
         let mut copies = vec![];
@@ -277,10 +291,27 @@ fn extract(path: &Path, folder: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn install(root: &Path, version: &str, progress: impl Fn(String) + Sync) -> Result<String> {
-    let agent = client();
-    progress("读取版本清单…".into());
-    let catalog = manifest(&agent, VERSIONS)?;
+fn validate_package(info: &Value) -> Result<()> {
+    let uri = field(info, "url")?;
+    let sha = field(info, "sha1")?;
+    ensure!(
+        sha.len() == 40
+            && sha.bytes().all(|c| c.is_ascii_hexdigit())
+            && [
+                "https://piston-meta.mojang.com/v1/packages/",
+                "https://launchermeta.mojang.com/v1/packages/"
+            ]
+            .iter()
+            .any(|prefix| uri
+                .strip_prefix(prefix)
+                .and_then(|s| s.split_once('/'))
+                .is_some_and(|(hash, _)| hash == sha)),
+        "无效的 Mojang 清单地址或哈希值"
+    );
+    Ok(())
+}
+
+fn version_entry(catalog: &Value, version: &str) -> Result<Value> {
     let id = if version == "latest" {
         field(&catalog["latest"], "release")?
     } else {
@@ -293,6 +324,22 @@ pub fn install(root: &Path, version: &str, progress: impl Fn(String) + Sync) -> 
         .iter()
         .find(|v| v["id"] == id)
         .context("找不到指定版本")?;
+    validate_package(entry)?;
+    Ok(entry.clone())
+}
+
+pub fn install(
+    root: &Path,
+    version: &str,
+    source: Source,
+    progress: impl Fn(String) + Sync,
+) -> Result<String> {
+    let downloads = Downloads::new(source);
+    progress(format!("读取版本清单 · {}…", source.label()));
+    let entry = downloads.request(VERSIONS, |agent, url| {
+        version_entry(&manifest(agent, url)?, version)
+    })?;
+    let id = field(&entry, "id")?;
     let dir = root.join("versions").join(id);
     let marker = dir.join(".lemon-incomplete");
     fs::create_dir_all(root.join("versions"))?;
@@ -304,13 +351,13 @@ pub fn install(root: &Path, version: &str, progress: impl Fn(String) + Sync) -> 
     fs::create_dir_all(&dir)?;
     File::create(&marker)?;
     let meta = dir.join(format!("{id}.json"));
-    fetch(&agent, entry, &meta)?;
+    fetch(&downloads, &entry, &meta)?;
     let data: Value = serde_json::from_reader(File::open(meta)?)?;
     ensure!(data["id"] == id, "版本号不匹配");
     let pool = rayon::ThreadPoolBuilder::new().num_threads(6).build()?;
     pool.install(|| -> Result<()> {
         let mut batch = Batch {
-            agent: &agent,
+            downloads: &downloads,
             progress: &progress,
             files: vec![],
         };
@@ -374,7 +421,7 @@ mod tests {
         let file = root.path().join("test");
         fs::write(&file, b"abc")?;
         let entry = json!({"url":"https://invalid.invalid","sha1":"a9993e364706816aba3e25717850c26c9cd0d89d"});
-        fetch(&client(), &entry, &file)?;
+        fetch(&Downloads::new(Source::Official), &entry, &file)?;
         assert!(!verify(&file, "0000000000000000000000000000000000000000")?);
         Ok(())
     }

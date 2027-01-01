@@ -232,6 +232,8 @@ pub struct Settings {
     pub default_grid: bool,
     #[serde(default)]
     pub default_sort: usize,
+    #[serde(default)]
+    pub download_source: crate::install::Source,
 }
 
 pub fn valid_id(s: &str) -> bool {
@@ -376,6 +378,7 @@ impl Settings {
                     reduce_motion: false,
                     default_grid: false,
                     default_sort: 0,
+                    download_source: Default::default(),
                 };
                 state.discover(root)?;
                 Ok(state)
@@ -576,6 +579,7 @@ mod tests {
         state.reduce_motion = true;
         state.default_grid = true;
         state.default_sort = 2;
+        state.download_source = crate::install::Source::Bmclapi;
         state.current = 1;
         state.save(root)?;
         assert_eq!(Settings::load(root)?, state);
