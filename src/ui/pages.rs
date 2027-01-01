@@ -44,7 +44,7 @@ impl App {
             ),
             "versions" if self.editor == "edit" => (3, 0),
             "versions" | "authorizing" | "identity" | "install-mod" | "remove" | "edit" => (2, 0),
-            "files" | "add-resource" => (1, self.tab as i32),
+            "files" | "add-resource" | "licences" => (1, self.tab as i32),
             _ => (1, 0),
         }
     }
@@ -262,7 +262,7 @@ fn tail(value: &str, limit: usize) -> String {
     value.into()
 }
 
-fn wrap(input: &str, limit: usize) -> Vec<String> {
+pub(super) fn wrap(input: &str, limit: usize) -> Vec<String> {
     let mut out = vec![];
     for line in input.lines() {
         let mut buf = String::new();

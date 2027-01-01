@@ -479,20 +479,23 @@ impl Screen {
         self.text(
             426,
             548,
-            "Cocktail Lemon 使用 Rust 与 Tessel 构建。",
+            "Lemon 是 CocktailMC 旗下的 Minecraft Java 版启动器，使用 Rust 和 Cocktail Tessel 构建。",
             "C17",
             K,
         );
         self.text(
             426,
             581,
-            "当前使用本地玩家资料，实例、资源和设置保存在本机。",
+            concat!(
+                "github.com/CocktailMC/Lemon     /     ",
+                env!("CARGO_PKG_LICENSE")
+            ),
             "C17",
             G,
         );
         for (y, name, key) in [
             (640, "键盘快捷键", "shortcuts"),
-            (725, "字体许可", "licences"),
+            (725, "开源许可", "licences"),
         ] {
             self.line(426, y, 1384, y, L, 1.);
             self.text(426, y + 49, name, "B18", K);

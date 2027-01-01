@@ -3,12 +3,14 @@ Type=Application
 Name=Cocktail Lemon
 GenericName=Minecraft Java Launcher
 GenericName[zh_CN]=Minecraft Java 版启动器
+Comment=A Minecraft Java Edition launcher by CocktailMC
+Comment[zh_CN]=CocktailMC 旗下的 Minecraft Java 版启动器
 Exec=@EXEC@
 Icon=@ID@
 StartupWMClass=@ID@
 Terminal=false
 Categories=Game;
-Keywords=Minecraft;Lemon;Cocktail;
+Keywords=Minecraft;Lemon;Cocktail;CocktailMC;
 Actions=X11;Wayland;
 
 [Desktop Action X11]

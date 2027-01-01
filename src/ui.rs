@@ -471,6 +471,13 @@ impl App {
             return Ok(());
         }
         if action == "wheel+" || action == "wheel-" {
+            if self.subpage == "licences" {
+                return self.act(if action == "wheel+" {
+                    "forward"
+                } else {
+                    "back"
+                });
+            }
             if self.subpage.is_empty() {
                 let next = action == "wheel+";
                 return match self.view.route {

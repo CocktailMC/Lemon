@@ -1,0 +1,20 @@
+Cocktail Lemon
+Copyright 2027 CocktailMC contributors
+
+Cocktail Lemon is a Minecraft Java Edition launcher by CocktailMC.
+https://github.com/CocktailMC/Lemon
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full license text.
+
+This product uses the following CocktailMC framework:
+
+Cocktail Tessel
+Copyright 2026-2027 CocktailMC contributors
+
+Licensed under the Apache License, Version 2.0.
+See the LICENSE file for the full license text.
+
+The bundled Inter, Bodoni Moda, DM Mono and Noto Sans CJK SC fonts
+are licensed separately under the SIL Open Font License, Version 1.1.
+See teakber/fonts/OFL.txt for the copyright notices and license text.

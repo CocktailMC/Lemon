@@ -1,6 +1,9 @@
 [package]
 name = "lemon"
 version = "0.1.0"
+description = "CocktailMC's Minecraft Java Edition launcher built with Rust and Cocktail Tessel"
+repository = "https://github.com/CocktailMC/Lemon"
+license = "Apache-2.0"
 edition = "2024"
 
 [dependencies]

@@ -1,6 +1,14 @@
-# Lemon
+# Cocktail Lemon
 
-Cocktail Lemon 是独立开发的 Minecraft Java 版启动器，与 Mojang 或 Microsoft 没有关联。项目面向 Linux、Windows、macOS 和 FreeBSD，移动端仍在评估。当前实现和验证环境为 Linux x86-64。Rust 负责应用状态、版本扫描、实例配置、下载校验、Java 运行时安装和游戏启动。C++20 直接调用 [CocktailMC/Tessel](https://github.com/CocktailMC/Tessel) 的窗口和绘制接口。启动器无需 Python 或 WebView。
+Cocktail Lemon 是 [CocktailMC](https://github.com/CocktailMC) 旗下的 Minecraft Java 版启动器。它使用 Cocktail Teakber 设计系统和同系列的 [Cocktail Tessel](https://github.com/CocktailMC/Tessel) 原生界面框架。Lemon 由 CocktailMC 独立开发，与 Mojang 或 Microsoft 没有关联。
+
+项目面向 Linux、Windows、macOS 和 FreeBSD，移动端仍在评估。当前实现和验证环境为 Linux x86-64。Rust 负责应用状态、版本扫描、实例配置、下载校验、Java 运行时安装和游戏启动。C++20 直接调用 Tessel 的窗口和绘制接口。启动器无需 Python 或 WebView。
+
+## 许可证
+
+本仓库中由 CocktailMC 开发的 Lemon 代码、构建脚本、测试和原创界面资源采用 [Apache License 2.0](LICENSE)（`Apache-2.0`），署名见 [NOTICE](NOTICE)。上游 Tessel 也采用 [Apache-2.0](https://github.com/CocktailMC/Tessel/blob/ed6c6b0b9f71a2f961b8b31e097f11dbe3d2a3ed/LICENSE)。在“设置 → 关于 → 开源许可”中可离线查看许可正文与署名。
+
+随附字体使用 [SIL Open Font License 1.1](teakber/fonts/OFL.txt)。第三方依赖、另行下载的游戏、加载器和模组保留各自的许可。[Lemon-legacy](https://github.com/CocktailMC/Lemon-legacy) 的历史版本沿用各版本原有授权。
 
 ## Cocktail Lemon Studio
 

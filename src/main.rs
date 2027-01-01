@@ -16,7 +16,10 @@ use profiles::{Settings, installed};
 use std::{os::unix::process::CommandExt, path::PathBuf};
 
 #[derive(Parser)]
-#[command(about = "Lemon · Minecraft Java 启动器", version)]
+#[command(
+    about = "Cocktail Lemon · CocktailMC 旗下的 Minecraft Java 版启动器",
+    version
+)]
 struct Args {
     /// 窗口后端，默认按桌面环境选择
     #[arg(long, value_enum, default_value = "auto")]

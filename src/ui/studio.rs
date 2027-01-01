@@ -211,7 +211,7 @@ impl App {
             "jvmInfo" => "Java 运行环境",
             "resetSettings" => "恢复默认",
             "shortcuts" => "键盘快捷键",
-            "licences" => "字体许可",
+            "licences" => "开源许可",
             _ => return Ok(None),
         };
         let mut panel = Panel::default();
@@ -380,24 +380,27 @@ impl App {
                 }
             }
             "licences" => {
-                let lines: Vec<_> = include_str!("../../teakber/fonts/OFL.txt")
-                    .lines()
-                    .flat_map(|l| {
-                        let chars = l.chars().collect::<Vec<_>>();
-                        if chars.is_empty() {
-                            return vec![String::new()];
-                        }
-                        chars
-                            .chunks(50)
-                            .map(|c| c.iter().collect::<String>())
-                            .collect()
-                    })
-                    .collect();
-                let count = lines.len().div_ceil(10);
+                let documents = [
+                    ("Apache 2.0", include_str!("../../LICENSE")),
+                    ("项目署名", include_str!("../../NOTICE")),
+                    ("字体 OFL 1.1", include_str!("../../teakber/fonts/OFL.txt")),
+                ];
+                for (i, (label, _)) in documents.iter().enumerate() {
+                    panel.button(
+                        24. + 166. * i as f32,
+                        84.,
+                        156.,
+                        label,
+                        &format!("tab:{i}"),
+                        self.tab == i,
+                    );
+                }
+                let lines = pages::wrap(documents[self.tab].1.trim(), 88);
+                let count = lines.len().div_ceil(12);
                 self.page = self.page.min(count - 1);
-                for (j, line) in lines.iter().skip(self.page * 10).take(10).enumerate() {
+                for (j, line) in lines.iter().skip(self.page * 12).take(12).enumerate() {
                     panel.add(
-                        Rect(24., 90. + j as f32 * 21., 488., 21.),
+                        Rect(24., 126. + j as f32 * 15., 488., 18.),
                         line,
                         Kind::Note,
                         "",
