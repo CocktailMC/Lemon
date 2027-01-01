@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run after the regular executable and shared objects have been staged.
 set -euo pipefail
+trap 'echo "Portable check failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 version=$1 lib=$2 doc=$3 work=$4
 export SDL_STATIC_LIB_DIR=/opt/sdl/lib
 cargo build --locked --release --features static-sdl -j 4
@@ -23,7 +24,7 @@ for variant in dynamic static; do
     cd "$check/$name"
     [[ $(./lemon --version) == "lemon $version" ]]
     test -s licenses/copyright
-    ldd ./lemon > "$check/linked"
+    ldd "$PWD/lemon" | tee "$check/linked"
     if grep -E 'not found|/cache/|/src/|/opt/sdl/' "$check/linked"; then exit 1; fi
     if [[ $variant == static ]]; then
         if grep -E 'liblemon_ui|libtessel|libSDL3' "$check/linked"; then exit 1; fi
