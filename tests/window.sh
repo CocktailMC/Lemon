@@ -20,13 +20,14 @@ xvfb-run -a -s '-screen 0 1440x900x24' bash -eu -c '
     kill -0 "$wm" || { cat "$dir/icewm.log"; exit 1; }
     cp tests/fixtures/library.json "$dir/lemon.json"
     unset WAYLAND_SOCKET
-    WAYLAND_DISPLAY="$dir/unavailable" SDL_VIDEO_DRIVER=wayland target/debug/lemon --backend x11 --dir "$dir" &
+    bin=${LEMON_BIN:-target/debug/lemon}
+    WAYLAND_DISPLAY="$dir/unavailable" SDL_VIDEO_DRIVER=wayland "$bin" --backend x11 --dir "$dir" &
     pid=$!
     sleep 2
     kill -0 "$pid"
     LEMON_TEST_XVFB=1 build/window-check
     wait "$pid"
     pid=
-    target/debug/lemon --dir "$dir" --profiles | grep -q "\"download_source\":\"bmclapi\""
+    "$bin" --dir "$dir" --profiles | grep -q "\"download_source\":\"bmclapi\""
     echo "ok  BMCLAPI preference survives restart"
 '

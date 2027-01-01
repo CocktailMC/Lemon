@@ -18,7 +18,7 @@ Cocktail Lemon 是 [CocktailMC](https://github.com/CocktailMC) 旗下的 Minecra
 
 `window_bar.hpp` 处理标题栏命中区域和按钮绘制。导航下划线、页面与窗口动画复用 Tessel 缓存的顶栏和内容，动画结束后回到事件等待。
 
-`src/art.rs` 按需绘制 [实例库](teakber/lemon/library.svg)、[启动台](teakber/lemon/launch.svg)、[资源中心](teakber/lemon/resources.svg) 和 [设置](teakber/lemon/settings.svg) 的静态部分，缓存最近三个合成画面。`src/screens.rs` 生成动态字段和点击区域。`src/ui.rs` 处理交互与后台任务，`teakber.cpp` 合并鼠标移动事件，通过 Tessel 的 `Frame` 绘制控件和位图。原生前端编译为独立的 `liblemon_ui.so`。升级 Tessel 时需检查其内部窗口循环、`cachedRaster` 和 `translucent` 接口。
+`src/art.rs` 按需绘制 [实例库](teakber/lemon/library.svg)、[启动台](teakber/lemon/launch.svg)、[资源中心](teakber/lemon/resources.svg) 和 [设置](teakber/lemon/settings.svg) 的静态部分。Rust 复用一张全尺寸画布，按需用 LZ4 无损缓存八种页面背景和最近三个合成画面。每张缓存上限 512 KiB，超出时直接绘制。`src/screens.rs` 生成动态字段和点击区域。`src/ui.rs` 处理交互与后台任务，`teakber.cpp` 合并鼠标移动事件，通过 Tessel 的 `Frame` 绘制控件和位图。动态版的原生前端编译为独立的 `liblemon_ui.so`，静态版复用同一组目标文件。升级 Tessel 时需检查其内部窗口循环、`cachedRaster` 和 `translucent` 接口。
 
 ## 构建和启动
 
@@ -35,6 +35,23 @@ Tessel 子模块默认使用 SSH。没有配置 GitHub SSH 密钥时，可在首
 git config submodule.vendor/Tessel.url https://github.com/CocktailMC/Tessel.git
 ```
 
+## Release 与裸包
+
+运行一次 `./build.sh` 准备原生库。以下命令均在 `target/release/lemon` 生成程序，后一次构建会替换同一路径的文件。
+
+| 构建命令 | 链接方式 |
+| --- | --- |
+| `cargo build --locked --release` | 动态加载 Lemon UI、Tessel、SDL3 和 SDL3_ttf。本地构建使用开发目录，分发请用下方的裸包。 |
+| `cargo build --locked --release --features static-ui` | 静态链接 Lemon UI 和 Tessel，运行时使用系统 SDL3 和 SDL3_ttf。 |
+| `cargo build --locked --release --features static-sdl` | 另将 SDL3 和 SDL3_ttf 静态链接进程序。构建机需提供两个静态库，可用 `SDL_STATIC_LIB_DIR` 指定目录。 |
+
+在 Linux x86-64 上，安装 Git 和 Podman 或 Docker 后可直接运行 `./package.sh --bare`。脚本独立准备编译环境，在 `dist/bare/` 下生成两个可分发的 `.tar.xz` 和 `SHA256SUMS`。选择一个包解压，在解压目录运行 `./lemon`。无需安装到系统，支持 `./lemon --install-desktop`。
+
+- **dynamic** 随包提供 Lemon UI、Tessel、SDL3、SDL3_ttf 和安装器专用的 zlib，移动时请保留整个目录。
+- **static** 使用 `static-sdl`，目录中只有一个可执行文件和许可文档。安装 Forge 时向独立的临时目录写入专用 zlib，安装结束后随临时目录清理。系统仍需提供 glibc、libstdc++、Vulkan、FreeType、HarfBuzz 和桌面环境。
+
+打包时分别检查两个主程序的原始字节数和两个完整压缩包的大小，每项都必须小于 [HMCL 3.17.3](https://github.com/HMCL-dev/HMCL/releases/tag/v3.17.3) 发布的 JAR（11,655,810 字节）。每个裸包还会在新目录中解压，检查动态依赖并启动真实窗口。
+
 ## Linux 自动打包
 
 在 Linux x86-64 主机上安装 Git 和 Podman 或 Docker，在仓库根目录运行以下命令。首次构建需要联网，编译器和打包工具都在容器内运行。
@@ -44,7 +61,7 @@ git config submodule.vendor/Tessel.url https://github.com/CocktailMC/Tessel.git
 (cd dist && sha256sum -c SHA256SUMS)
 ```
 
-脚本优先使用 Podman，可用 `CONTAINER_ENGINE=docker ./package.sh` 指定 Docker。构建缓存位于 `build/packages/cache/`。四种格式共用一份 Release 构建，版本号取自 `Cargo.toml`。输出在 `dist/`，校验通过后再安装。下例以 0.1.0 为例，选择一种格式即可。
+脚本优先使用 Podman，可用 `CONTAINER_ENGINE=docker ./package.sh` 指定 Docker。构建缓存位于 `build/packages/cache/`。四种安装包复用动态版 Release，同时生成以上两种裸包。版本号取自 `Cargo.toml`。输出在 `dist/`，校验通过后再安装。下例以 0.1.0 为例，选择一种格式即可。
 
 | 包格式 | 在 `dist/` 中执行 |
 | --- | --- |
@@ -57,7 +74,7 @@ RPM、DEB 和 Snap 安装后可从应用菜单或用 `cocktail-lemon` 打开。A
 
 目标系统需要 glibc 2.36 或更新版本、兼容 GCC 12 的 libstdc++、Vulkan 1.3 驱动、FreeType、HarfBuzz、fontconfig 和中文字体，以及 X11 或 Wayland 桌面。包内含 Tessel、SDL3、SDL3_ttf 和 Forge 安装器专用的 zlib。游戏文件和 Java 运行时由启动器按需安装。
 
-[Linux packages 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/linux-packages.yml) 在推送到 `main`、推送 `v*` 标签或手动运行时构建。版本标签必须与 Cargo 版本一致，例如 `v0.1.0`。从运行详情的 Artifacts 下载 `cocktail-lemon-linux-x86_64`。工作流只上传构建产物，不发布到 Snap Store 或 GitHub Releases。
+[Linux packages 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/linux-packages.yml) 在推送到 `main`、推送 `v*` 标签或手动运行时构建。版本标签必须与 Cargo 版本一致，例如 `v0.1.0`。从运行详情的 Artifacts 单独下载动态版或静态版裸包，也可以下载包含全部格式及校验文件的 `cocktail-lemon-linux-x86_64`。工作流只上传构建产物，不发布到 Snap Store 或 GitHub Releases。
 
 ## Linux 桌面与任务栏
 
@@ -189,7 +206,7 @@ LEMON_TEST_MC="$HOME/.lemon/minecraft" LEMON_TEST_VERSION=1.20.1 cargo test --lo
 
 ### 交互延迟复测
 
-构建后运行 `./tests/latency.sh`。需要 Xvfb、xauth、X11 开发头文件、libXtst 和可用于虚拟桌面的 Vulkan 驱动。脚本先验证内存标尺的阻尼、快速反向和边界，再在独立的 1280 × 800 虚拟桌面和临时游戏目录中运行启动器，输出从点击到目标区域像素变化的毫秒数。切页后等待 400 毫秒再测下一次点击，避免把上一页的动画计入新一轮。每组操作重复三轮，`after-motion` 表示连续移动鼠标 100 次后打开设置。对比修改前后结果时请保持驱动、窗口尺寸和构建模式一致。
+构建后运行 `./tests/latency.sh`。用 `LEMON_BIN=target/release/lemon ./tests/latency.sh` 测量 Release 版，脚本同时记录交互前后的 RSS、PSS 和匿名内存（单位 KiB）。`./tests/window.sh` 也支持 `LEMON_BIN`。需要 Xvfb、xauth、X11 开发头文件、libXtst 和可用于虚拟桌面的 Vulkan 驱动。脚本先验证内存标尺的阻尼、快速反向和边界，再在独立的 1280 × 800 虚拟桌面和临时游戏目录中运行启动器，输出从点击到目标区域像素变化的毫秒数。切页后等待 400 毫秒再测下一次点击，避免把上一页的动画计入新一轮。每组操作重复三轮，`after-motion` 表示连续移动鼠标 100 次后打开设置。对比修改前后结果时请保持驱动、窗口尺寸和构建模式一致。
 
 
 ### 窗口操作验证

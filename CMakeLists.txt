@@ -15,6 +15,11 @@ endif()
 set_target_properties(tessel PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 set_target_properties(lemon_ui PROPERTIES BUILD_RPATH "$ORIGIN")
 
+# Reuse the same compiled code for the shared libraries and the standalone
+# client. No second implementation of the window loop or renderer.
+add_library(lemon_native STATIC $<TARGET_OBJECTS:lemon_ui> $<TARGET_OBJECTS:tessel>)
+set_target_properties(lemon_native PROPERTIES LINKER_LANGUAGE CXX)
+
 # Forge JarSplitter hashes the compressed bytes. Keep stock zlib private to
 # the installer JVM on systems that provide zlib-ng as libz.so.1.
 include(FetchContent)
@@ -30,3 +35,4 @@ FetchContent_Declare(installer_zlib
 FetchContent_MakeAvailable(installer_zlib)
 set_target_properties(zlib PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/installer")
 add_dependencies(lemon_ui zlib)
+add_dependencies(lemon_native zlib)

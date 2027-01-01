@@ -1,11 +1,12 @@
 //! Native Studio screens. Static SVG artwork is rendered once per page and theme.
 use crate::ui::Rect;
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
+use lz4_flex::block;
 use resvg::{
     tiny_skia::{Pixmap, Transform},
     usvg,
 };
-use std::{collections::VecDeque, path::Path};
+use std::{collections::VecDeque, path::Path, sync::Arc};
 use xmltree::{Element, XMLNode};
 
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,12 +19,33 @@ pub enum Page {
 }
 
 pub type Target = (String, Rect);
+
+// A raw screen is 4.94 MiB. Only the current canvas needs random access.
+// Keep cached pixels lossless and skip unusually large entries entirely.
+struct Snapshot(Box<[u8]>);
+
+impl Snapshot {
+    const LIMIT: usize = 512 * 1024;
+
+    fn encode(pixels: &Pixmap) -> Option<Self> {
+        let data = block::compress(pixels.data());
+        (data.len() <= Self::LIMIT).then(|| Self(data.into_boxed_slice()))
+    }
+
+    fn restore(&self, pixels: &mut Pixmap) -> Result<()> {
+        let written = block::decompress_into(&self.0, pixels.data_mut())?;
+        ensure!(written == pixels.data().len(), "页面缓存尺寸不匹配");
+        Ok(())
+    }
+}
+
 pub struct Art {
     options: usvg::Options<'static>,
     targets: [Vec<Target>; 4],
-    backgrounds: [Option<Pixmap>; 8],
+    canvas: Pixmap,
+    backgrounds: [Option<Snapshot>; 8],
     digits: [Pixmap; 2],
-    recent: VecDeque<(usize, String, Pixmap)>,
+    recent: VecDeque<(usize, String, Snapshot)>,
 }
 
 const PAGES: [&str; 4] = [
@@ -114,7 +136,7 @@ impl Art {
             include_bytes!("../teakber/fonts/dm-mono-400.ttf"),
         ];
         for data in fonts {
-            db.load_font_data(data.to_vec());
+            db.load_font_source(usvg::fontdb::Source::Binary(Arc::new(data)));
         }
         db.load_font_file(font)?;
         db.set_sans_serif_family("Inter");
@@ -126,6 +148,7 @@ impl Art {
             digits: [digit_sheet(&options, false)?, digit_sheet(&options, true)?],
             options,
             targets,
+            canvas: Pixmap::new(1440, 900).context("无法创建页面画布")?,
             backgrounds: Default::default(),
             recent: VecDeque::new(),
         })
@@ -148,18 +171,52 @@ impl Art {
         {
             let item = self.recent.remove(i).unwrap();
             self.recent.push_front(item);
-            return Ok(&self.recent[0].2);
+            self.recent[0].2.restore(&mut self.canvas)?;
+            return Ok(&self.canvas);
         }
         let slot = &mut self.backgrounds[index];
-        if slot.is_none() {
-            let mut pixels = Pixmap::new(1440, 900).unwrap();
-            draw(PAGES[page as usize], &self.options, &mut pixels, dark)?;
-            *slot = Some(pixels);
+        if let Some(background) = slot {
+            background.restore(&mut self.canvas)?;
+        } else {
+            self.canvas.data_mut().fill(0);
+            draw(PAGES[page as usize], &self.options, &mut self.canvas, dark)?;
+            *slot = Snapshot::encode(&self.canvas);
         }
-        let mut pixels = slot.as_ref().unwrap().clone();
-        draw(&overlay, &self.options, &mut pixels, dark)?;
-        self.recent.push_front((index, overlay, pixels));
-        self.recent.truncate(3);
-        Ok(&self.recent[0].2)
+        draw(&overlay, &self.options, &mut self.canvas, dark)?;
+        if let Some(image) = Snapshot::encode(&self.canvas) {
+            self.recent.push_front((index, overlay, image));
+            self.recent.truncate(3);
+        }
+        Ok(&self.canvas)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eight_backgrounds_and_three_composites_fit_in_one_raw_frame() -> Result<()> {
+        let mut art = Art::new(Path::new("teakber/fonts/inter-400.ttf"))?;
+        let overlay = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900">
+            <rect x="102" y="220" width="250" height="42" fill="#FFE41E"/></svg>"##;
+        for dark in [false, true] {
+            for page in [Page::Home, Page::Resources, Page::Library, Page::Settings] {
+                art.render(page, dark, overlay.into())?;
+            }
+        }
+        let backgrounds = art.backgrounds.iter().flatten();
+        assert_eq!(backgrounds.clone().count(), 8);
+        assert_eq!(art.recent.len(), 3);
+        let bytes = backgrounds
+            .chain(art.recent.iter().map(|item| &item.2))
+            .map(|s| s.0.len())
+            .sum::<usize>();
+        eprintln!("11 cached snapshots: {bytes} bytes");
+        assert!(bytes < art.canvas.data().len());
+        let original = art.canvas.clone();
+        art.canvas.data_mut().fill(0);
+        assert!(art.render(Page::Settings, true, overlay.into())? == &original);
+        Ok(())
     }
 }

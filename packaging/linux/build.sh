@@ -13,10 +13,10 @@ export TESSEL_LIB_DIR=/cache/native LEMON_BUNDLE=1
 cmake -S . -B "$TESSEL_LIB_DIR" -G Ninja -DCMAKE_PREFIX_PATH=/opt/sdl \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN'
-cmake --build "$TESSEL_LIB_DIR" --target lemon_ui --parallel 4
+cmake --build "$TESSEL_LIB_DIR" --target lemon_ui lemon_native --parallel 4
 cargo build --release --locked -j 4
 
-# All four distributions use exactly the same relocatable payload.
+# All four installer formats and the dynamic archive share this payload.
 id=io.github.CocktailMC.Lemon
 work=$(mktemp -d)
 root=$work/root
@@ -46,6 +46,13 @@ install -m644 teakber/fonts/OFL.txt "$doc/teakber/fonts/"
 install -m644 "$TESSEL_LIB_DIR/_deps/installer_zlib-src/LICENSE" "$doc/zlib.txt"
 python3 packaging/linux/notices.py > "$doc/copyright"
 touch -d "@$SOURCE_DATE_EPOCH" "$doc/copyright"
+
+bash packaging/linux/portable.sh "$version" "$lib" "$doc" "$work"
+if [[ ${PORTABLE_ONLY:-0} == 1 ]]; then
+    cd /out
+    sha256sum ./*.tar.xz > SHA256SUMS
+    exit 0
+fi
 
 deb=/out/cocktail-lemon_${version}-1_amd64.deb
 rpm=/out/cocktail-lemon-$version-1.x86_64.rpm
@@ -80,4 +87,4 @@ chmod 755 "$appimage"
 
 bash packaging/linux/verify.sh "$version" "$deb" "$rpm" "$snap" "$appimage"
 cd /out
-sha256sum ./*.deb ./*.rpm ./*.snap ./*.AppImage > SHA256SUMS
+sha256sum ./*.deb ./*.rpm ./*.snap ./*.AppImage ./*.tar.xz > SHA256SUMS

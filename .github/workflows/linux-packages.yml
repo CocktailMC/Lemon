@@ -19,7 +19,7 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
-      - name: Build and verify RPM, DEB, Snap and AppImage
+      - name: Build and verify both portable archives, RPM, DEB, Snap and AppImage
         env:
           CONTAINER_ENGINE: docker
           LEMON_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
@@ -31,3 +31,15 @@ jobs:
           path: dist/
           if-no-files-found: error
           compression-level: 0
+      - name: Upload dynamic portable archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/*-dynamic.tar.xz
+          if-no-files-found: error
+          archive: false
+      - name: Upload static portable archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/*-static.tar.xz
+          if-no-files-found: error
+          archive: false

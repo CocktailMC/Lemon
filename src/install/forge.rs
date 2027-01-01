@@ -236,12 +236,27 @@ impl Kind {
         if spec["data"].get("MC_SLIM_SHA").is_some() {
             // Keep the installer's private zlib out of the launcher and game.
             // AppImages and Snaps can be mounted at a different path on every run.
-            let exe = std::env::current_exe()?;
-            let base = option_env!("LEMON_DEV_LIB_DIR")
-                .map(Path::new)
-                .or_else(|| exe.parent())
-                .context("无法定位安装器运行库")?;
-            let zlib = base.join("installer");
+            #[cfg(feature = "static-ui")]
+            let zlib = {
+                // This library is loaded by the separate installer JVM. Only
+                // materialize it in this install's private staging directory.
+                let dir = stage.join("installer");
+                fs::create_dir(&dir)?;
+                fs::write(
+                    dir.join("libz.so.1"),
+                    include_bytes!(concat!(env!("TESSEL_LIB_DIR"), "/installer/libz.so.1")),
+                )?;
+                dir
+            };
+            #[cfg(not(feature = "static-ui"))]
+            let zlib = {
+                let exe = std::env::current_exe()?;
+                option_env!("LEMON_DEV_LIB_DIR")
+                    .map(Path::new)
+                    .or_else(|| exe.parent())
+                    .context("无法定位安装器运行库")?
+                    .join("installer")
+            };
             ensure!(
                 zlib.join("libz.so.1").is_file(),
                 "缺少 Forge 安装器的 libz.so.1"

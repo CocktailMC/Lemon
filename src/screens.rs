@@ -926,14 +926,11 @@ mod tests {
             assert!(list.targets.iter().any(|(name, _)| name == target));
         }
         let light = art.render(Page::Library, false, list.svg.clone())?;
-        let first = light.data().as_ptr();
+        let first = light.clone();
         let paper = light.pixel(0, 0);
         let dark = art.render(Page::Library, true, list.svg.clone())?;
         assert_ne!(dark.pixel(0, 0), paper);
-        assert_eq!(
-            art.render(Page::Library, false, list.svg)?.data().as_ptr(),
-            first
-        );
+        assert!(art.render(Page::Library, false, list.svg)? == &first);
         view.library.grid = true;
         view.library.query = "<test&>".into();
         let filtered = screen(&state, &mut view, &art);

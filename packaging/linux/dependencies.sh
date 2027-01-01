@@ -24,14 +24,22 @@ build_sdl() {
     tar -xzf "$name.tar.gz" --strip-components=1 -C "$name"
     cmake -S "$name" -B "$name-build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/opt/sdl -DCMAKE_INSTALL_LIBDIR=lib \
-        -DCMAKE_PREFIX_PATH=/opt/sdl -DBUILD_SHARED_LIBS=ON "$@"
+        -DCMAKE_PREFIX_PATH=/opt/sdl -DBUILD_SHARED_LIBS=ON \
+        -DCMAKE_C_FLAGS_RELEASE="-Os -DNDEBUG -ffunction-sections -fdata-sections" "$@"
     cmake --build "$name-build" --parallel 4
     cmake --install "$name-build" --strip
     install -m644 "$name/LICENSE.txt" "/opt/sdl/licenses/$name.txt"
 }
-build_sdl SDL -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_STATIC=OFF \
-    -DSDL_X11=ON -DSDL_WAYLAND=ON -DSDL_VULKAN=ON -DSDL_AUDIO=OFF
+build_sdl SDL -DSDL_TEST_LIBRARY=OFF -DSDL_TESTS=OFF -DSDL_STATIC=ON -DSDL_STATIC_PIC=ON \
+    -DSDL_X11=ON -DSDL_WAYLAND=ON -DSDL_VULKAN=ON -DSDL_AUDIO=OFF \
+    -DSDL_HAPTIC=OFF -DSDL_JOYSTICK=OFF -DSDL_SENSOR=OFF -DSDL_CAMERA=OFF -DSDL_GPU=OFF
 for driver in X11 WAYLAND; do
     grep -q "^#define SDL_VIDEO_DRIVER_$driver 1" SDL-build/include-config-*/build_config/SDL_build_config.h
 done
 build_sdl SDL_ttf -DSDLTTF_SAMPLES=OFF -DSDLTTF_PLUTOSVG=OFF -DSDLTTF_VENDORED=OFF
+cmake -S SDL_ttf -B SDL_ttf-static -G Ninja -DCMAKE_BUILD_TYPE=MinSizeRel \
+    -DCMAKE_PREFIX_PATH=/opt/sdl -DBUILD_SHARED_LIBS=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DSDLTTF_SAMPLES=OFF -DSDLTTF_PLUTOSVG=OFF -DSDLTTF_VENDORED=OFF
+cmake --build SDL_ttf-static --target SDL3_ttf-static --parallel 4
+install -m644 SDL_ttf-static/libSDL3_ttf.a /opt/sdl/lib/
+test -s /opt/sdl/lib/libSDL3.a

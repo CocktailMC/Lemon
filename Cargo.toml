@@ -6,14 +6,21 @@ repository = "https://github.com/CocktailMC/Lemon"
 license = "Apache-2.0"
 edition = "2024"
 
+[features]
+# Bundle the CocktailMC native UI in the executable.
+static-ui = []
+static-sdl = ["static-ui"]
+
 [dependencies]
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
-regex = "1"
+# Only short architecture and kernel-version strings need matching.
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 clap = { version = "4", features = ["derive"] }
-resvg = { version = "0.46", default-features=false, features=["text","system-fonts","memmap-fonts"] }
+resvg = { version = "0.46", default-features=false, features=["text","memmap-fonts"] }
+lz4_flex = { version = "1", default-features = false, features = ["std"] }
 xmltree = "0.11"
 ureq = { version = "3", features = ["platform-verifier"] }
 sha1 = "0.10"
@@ -29,5 +36,22 @@ form_urlencoded = "1"
 getrandom = "0.4"
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }
 
+[profile.dev]
+debug = 0
+strip = "symbols"
+
 [profile.dev.package."*"]
 opt-level = 1
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# Keep the per-pixel and cache operations fast even in size-optimized builds.
+[profile.release.package.tiny-skia]
+opt-level = 3
+
+[profile.release.package.lz4_flex]
+opt-level = 3
