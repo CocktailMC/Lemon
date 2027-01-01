@@ -35,6 +35,30 @@ Tessel 子模块默认使用 SSH。没有配置 GitHub SSH 密钥时，可在首
 git config submodule.vendor/Tessel.url https://github.com/CocktailMC/Tessel.git
 ```
 
+## Linux 自动打包
+
+在 Linux x86-64 主机上安装 Git 和 Podman 或 Docker，在仓库根目录运行以下命令。首次构建需要联网，编译器和打包工具都在容器内运行。
+
+```bash
+./package.sh
+(cd dist && sha256sum -c SHA256SUMS)
+```
+
+脚本优先使用 Podman，可用 `CONTAINER_ENGINE=docker ./package.sh` 指定 Docker。构建缓存位于 `build/packages/cache/`。四种格式共用一份 Release 构建，版本号取自 `Cargo.toml`。输出在 `dist/`，校验通过后再安装。下例以 0.1.0 为例，选择一种格式即可。
+
+| 包格式 | 在 `dist/` 中执行 |
+| --- | --- |
+| RPM | `sudo dnf install ./cocktail-lemon-0.1.0-1.x86_64.rpm` |
+| DEB | `sudo apt install ./cocktail-lemon_0.1.0-1_amd64.deb` |
+| Snap | `sudo snap install --classic --dangerous ./cocktail-lemon_0.1.0_amd64.snap` |
+| AppImage | `chmod +x Cocktail-Lemon-0.1.0-x86_64.AppImage && ./Cocktail-Lemon-0.1.0-x86_64.AppImage` |
+
+RPM、DEB 和 Snap 安装后可从应用菜单或用 `cocktail-lemon` 打开。AppImage 支持 `--install-desktop`。没有可用的 FUSE 挂载时可加 `--appimage-extract-and-run`。Snap 采用 [classic 模式](https://documentation.ubuntu.com/snapcraft/stable/explanation/classic-confinement/)，可访问外部 Java 和已有游戏目录，拥有与普通桌面程序相同的用户权限。本地 Snap 没有商店签名，`--dangerous` 跳过签名要求，请仅安装自己构建或已验证来源的文件。
+
+目标系统需要 glibc 2.36 或更新版本、兼容 GCC 12 的 libstdc++、Vulkan 1.3 驱动、FreeType、HarfBuzz、fontconfig 和中文字体，以及 X11 或 Wayland 桌面。包内含 Tessel、SDL3、SDL3_ttf 和 Forge 安装器专用的 zlib。游戏文件和 Java 运行时由启动器按需安装。
+
+[Linux packages 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/linux-packages.yml) 在推送到 `main`、推送 `v*` 标签或手动运行时构建。版本标签必须与 Cargo 版本一致，例如 `v0.1.0`。从运行详情的 Artifacts 下载 `cocktail-lemon-linux-x86_64`。工作流只上传构建产物，不发布到 Snap Store 或 GitHub Releases。
+
 ## Linux 桌面与任务栏
 
 运行 `./target/debug/lemon --install-desktop` 将 Cocktail Lemon 添加到当前用户的应用菜单。菜单、Wayland 窗口和 X11 窗口共用应用 ID `io.github.CocktailMC.Lemon` 和[柠檬图标](teakber/lemon/icon.svg)。桌面入口和多尺寸图标安装在 `$XDG_DATA_HOME` 下，默认目录为 `~/.local/share`。入口记录当前可执行文件的绝对路径，移动程序后请重新运行安装命令。

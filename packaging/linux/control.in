@@ -1,0 +1,12 @@
+Package: cocktail-lemon
+Version: @VERSION@-1
+Architecture: amd64
+Section: games
+Priority: optional
+Maintainer: CocktailMC contributors <noreply@github.com>
+Homepage: https://github.com/CocktailMC/Lemon
+Depends: libc6 (>= 2.36), libgcc-s1, libstdc++6 (>= 12), libvulkan1, libfreetype6, libharfbuzz0b, libx11-6, libxext6, libxcursor1, libxi6, libxfixes3, libxrandr2, libxss1, libxkbcommon0, libwayland-client0, libwayland-cursor0, libwayland-egl1, fontconfig, ca-certificates, xdg-utils
+Recommends: keyutils, fonts-wqy-microhei | fonts-noto-cjk
+Description: Minecraft Java Edition launcher by CocktailMC
+ Cocktail Lemon manages game instances, loaders and resources with
+ a native Tessel interface for X11 and Wayland.

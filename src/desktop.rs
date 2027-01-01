@@ -60,7 +60,7 @@ pub fn window_icon() -> Result<Vec<u8>> {
         .collect())
 }
 
-fn entry(exe: &Path) -> Result<String> {
+fn entry(exe: &Path, extract_appimage: bool) -> Result<String> {
     let path = exe.to_str().context("启动器路径需要使用 UTF-8")?;
     ensure!(
         exe.is_absolute() && !path.chars().any(char::is_control),
@@ -78,6 +78,9 @@ fn entry(exe: &Path) -> Result<String> {
         quoted.push(c);
     }
     quoted.push('"');
+    if extract_appimage {
+        quoted.push_str(" --appimage-extract-and-run");
+    }
     Ok(ENTRY
         .replace("@ID@", ID.to_str()?)
         .replace("@EXEC@", &quoted.replace('\\', "\\\\")))
@@ -94,9 +97,9 @@ fn save(path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn install_at(data: &Path, exe: &Path) -> Result<PathBuf> {
+fn install_at(data: &Path, exe: &Path, extract_appimage: bool) -> Result<PathBuf> {
     let id = ID.to_str()?;
-    let contents = entry(exe)?;
+    let contents = entry(exe, extract_appimage)?;
     let icons = data.join("icons/hicolor");
     save(
         &icons.join(format!("scalable/apps/{id}.svg")),
@@ -117,7 +120,23 @@ pub fn install() -> Result<()> {
         .filter(|p| p.is_absolute())
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")))
         .context("未设置用户数据目录")?;
-    let entry = install_at(&data, &env::current_exe()?)?;
+    let exe = env::current_exe()?;
+    // A desktop shortcut must survive the unmount of the temporary AppDir.
+    let (exe, extract) = if let (Some(dir), Some(image)) =
+        (env::var_os("APPDIR"), env::var_os("APPIMAGE"))
+        && exe.starts_with(&dir)
+        && Path::new(&image).is_file()
+    {
+        // The pinned type-2 runtime uses appimage_extracted_* in FUSE-less
+        // mode and .mount_* for a regular mount. Keep that mode in all actions.
+        let extract = Path::new(&dir)
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"appimage_extracted_"));
+        (PathBuf::from(image), extract)
+    } else {
+        (exe, false)
+    };
+    let entry = install_at(&data, &exe, extract)?;
     println!("已安装 {}", entry.display());
     Ok(())
 }
@@ -129,14 +148,16 @@ mod tests {
     #[test]
     fn desktop_entry_and_window_use_the_same_icon() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        let file = install_at(temp.path(), Path::new("/opt/My Lemon/50%/lemon"))?;
+        let file = install_at(temp.path(), Path::new("/opt/My Lemon/50%/lemon"), false)?;
         let contents = fs::read_to_string(&file)?;
         let id = ID.to_str()?;
         assert_eq!(file.file_stem().unwrap(), id);
         assert!(contents.contains(&format!("Icon={id}\nStartupWMClass={id}\n")));
         assert!(contents.contains("Exec=\"/opt/My Lemon/50%%/lemon\" --backend x11"));
         assert!(contents.contains("--backend wayland"));
-        assert!(entry(Path::new("/tmp/path\nExec=other")).is_err());
+        assert!(entry(Path::new("/tmp/path\nExec=other"), false).is_err());
+        let image = entry(Path::new("/opt/My Lemon.AppImage"), true)?;
+        assert_eq!(image.matches("--appimage-extract-and-run").count(), 3);
         let png = temp
             .path()
             .join(format!("icons/hicolor/128x128/apps/{id}.png"));

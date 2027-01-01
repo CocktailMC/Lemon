@@ -234,10 +234,19 @@ impl Kind {
         let log = File::create(stage.join("install.log"))?;
         let mut installer = Command::new(runtime);
         if spec["data"].get("MC_SLIM_SHA").is_some() {
-            let zlib = Path::new(env!("TESSEL_LIB_DIR")).join("installer");
-            if zlib.join("libz.so.1").is_file() {
-                installer.env("LD_LIBRARY_PATH", std::env::join_paths([zlib])?);
-            }
+            // Keep the installer's private zlib out of the launcher and game.
+            // AppImages and Snaps can be mounted at a different path on every run.
+            let exe = std::env::current_exe()?;
+            let base = option_env!("LEMON_DEV_LIB_DIR")
+                .map(Path::new)
+                .or_else(|| exe.parent())
+                .context("无法定位安装器运行库")?;
+            let zlib = base.join("installer");
+            ensure!(
+                zlib.join("libz.so.1").is_file(),
+                "缺少 Forge 安装器的 libz.so.1"
+            );
+            installer.env("LD_LIBRARY_PATH", std::env::join_paths([zlib])?);
         }
         let status = installer
             .current_dir(stage)
