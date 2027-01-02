@@ -83,5 +83,11 @@ jobs:
           cd release
           test "$(wc -l < SHA256SUMS)" -eq 12
           sha256sum -c SHA256SUMS
+          read -r kind ref < <(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object | [.type, .sha] | @tsv')
+          if [[ $kind == tag ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/tags/$ref" --jq '.message' > ../notes.md
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/commits/$ref" --jq '.message' > ../notes.md
+          fi
           gh release create "$TAG" ./* --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Cocktail Lemon $TAG" --notes-from-tag
+            --title "Cocktail Lemon $TAG" --notes-file ../notes.md

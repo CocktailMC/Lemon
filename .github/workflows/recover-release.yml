@@ -1,0 +1,45 @@
+name: Publish verified v0.2.0 artifacts
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/recover-release.yml']
+jobs:
+  release:
+    if: github.event.head_commit.message == 'Publish verified v0.2.0 artifacts and fix GitHub release notes'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Collect verified Linux packages
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          github-token: ${{ github.token }}
+          run-id: 53273013336
+          pattern: cocktail-lemon-linux-*
+          path: packages
+      - name: Publish both architectures and combined checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v0.2.0
+        run: |
+          set -euo pipefail
+          mkdir release
+          for arch in x86_64 aarch64; do
+            dir=packages/cocktail-lemon-linux-$arch
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+            cp "$dir"/*.{AppImage,deb,rpm,snap,tar.xz} release/
+            cat "$dir/SHA256SUMS" >> release/SHA256SUMS
+          done
+          cd release
+          test "$(wc -l < SHA256SUMS)" -eq 12
+          sha256sum -c SHA256SUMS
+          read -r kind ref < <(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '.object | [.type, .sha] | @tsv')
+          test "$ref" = ca47da31d92af5614fee7672b60da52dc5ef20ba
+          if [[ $kind == tag ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/git/tags/$ref" --jq '.message' > ../notes.md
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/commits/$ref" --jq '.message' > ../notes.md
+          fi
+          gh release create "$TAG" ./* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Cocktail Lemon $TAG" --notes-file ../notes.md
