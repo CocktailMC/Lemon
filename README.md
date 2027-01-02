@@ -78,11 +78,11 @@ RPM、DEB 和 Snap 安装后可从应用菜单或用 `cocktail-lemon` 打开。A
 
 目标系统需要 glibc 2.36 或更新版本、兼容 GCC 12 的 libstdc++、Vulkan 1.3 驱动、FreeType、HarfBuzz、fontconfig 和中文字体，以及 X11 或 Wayland 桌面。包内含 Tessel、SDL3、SDL3_ttf 和 Forge 安装器专用的 zlib。游戏文件和 Java 运行时由启动器按需安装。
 
-[Linux packages 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/linux-packages.yml) 在推送到 `main`、推送 `v*` 标签或手动运行时构建。版本标签必须与 Cargo 版本一致，例如 `v0.2.0`。从运行详情的 Artifacts 单独下载动态版或静态版裸包，也可以下载包含全部格式及校验文件的 `cocktail-lemon-linux-x86_64` 或 `cocktail-lemon-linux-aarch64`。工作流只上传构建产物，不发布到 Snap Store 或 GitHub Releases。
+[Linux packages 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/linux-packages.yml) 在推送到 `main`、推送 `v*` 标签或手动运行时构建。版本标签必须与 Cargo 版本一致，例如 `v0.2.0`。从运行详情的 Artifacts 单独下载动态版或静态版裸包，也可以下载包含全部格式及校验文件的 `cocktail-lemon-linux-x86_64` 或 `cocktail-lemon-linux-aarch64`。推送版本标签后，工作流会校验两种架构的 12 个文件，并将它们与合并后的 SHA256SUMS 发布到 GitHub Releases。
 
-## Fedora COPR
+## Fedora 和 Enterprise Linux COPR
 
-[tequla/Lemon](https://copr.fedorainfracloud.org/coprs/tequla/Lemon/) 为 Fedora 44 和 45 的 aarch64、x86_64 提供 `cocktail-lemon`。首次安装时执行以下命令，后续更新可随系统升级一起安装。
+[tequla/Lemon](https://copr.fedorainfracloud.org/coprs/tequla/Lemon/) 的构建目标包括 Fedora 44、45 和 EPEL 9、10，均覆盖 aarch64 与 x86_64。EL 用户请先启用系统对应的 EPEL 仓库和 DNF COPR 插件。首次安装时执行以下命令，后续更新可随系统升级一起安装。
 
 ```bash
 sudo dnf copr enable tequla/Lemon
@@ -93,7 +93,7 @@ sudo dnf install cocktail-lemon
 
 [GitHub Actions 源码包工作流](https://github.com/CocktailMC/Lemon/actions/workflows/copr.yml) 在推送到 `main` 或手动触发时独立校验并保存 `cocktail-lemon-srpm`，无需在 GitHub 存储 COPR API 密钥。手动运行该工作流仅生成源码包，需要重新发布时请在 COPR 的 Packages 页面选择 Rebuild。
 
-本地执行 `bash .copr/srpm.sh` 生成 `dist/copr/*.src.rpm`。源码包包含锁定的 Rust 依赖、Tessel 和校验过的 zlib。二进制构建使用系统 SDL3 和 SDL3_ttf，支持在无网络的 Fedora 构建环境中执行 `rpmbuild --rebuild`。Release 包含提交时间与短哈希，同一版本的后续构建可由 DNF 更新。
+本地安装 glslc 后执行 `bash .copr/srpm.sh` 生成 `dist/copr/*.src.rpm`。源码包包含锁定的 Rust 依赖、Tessel 和校验过的 zlib。Fedora 使用系统 SDL3 和 SDL3_ttf。EL 从源码包离线构建并静态链接这两个库，使用源码构建阶段生成的 SPIR-V 着色器。Release 包含提交时间与短哈希，同一版本的后续构建可由 DNF 更新。
 
 ## Linux 桌面与任务栏
 

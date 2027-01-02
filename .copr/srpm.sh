@@ -13,6 +13,7 @@ revision=$(git rev-parse --short=10 HEAD)
 git submodule update --init -- vendor/Tessel
 root="$work/cocktail-lemon-$version"
 mkdir -p "$root/.cargo"
+cp .copr/el-sdl.sh "$root/"
 tar --exclude=.git -cf - Cargo.toml Cargo.lock build.rs CMakeLists.txt *.hpp teakber.cpp \
     LICENSE NOTICE README.md src teakber packaging/linux vendor/Tessel tests \
     | tar -xf - -C "$root"
@@ -29,6 +30,22 @@ tar --exclude=.git -cf - Cargo.toml Cargo.lock build.rs CMakeLists.txt *.hpp tea
     mkdir zlib
     tar -xzf zlib.tar.gz -C zlib --strip-components=1
     rm zlib.tar.gz
+
+    # EL binary chroots lack some SDL3 and shader compiler packages.
+    fetch() {
+        curl --proto '=https' --proto-redir '=https' -fsSL --retry 4 --max-time 240 "$1" -o "$2"
+        echo "$3  $2" | sha256sum -c -
+    }
+    source packaging/linux/sdl-sources.sh
+    for name in SDL SDL_ttf; do
+        mkdir "$name"
+        tar -xzf "$name.tar.gz" --strip-components=1 -C "$name"
+        rm "$name.tar.gz"
+    done
+    for stage in vert frag; do
+        shader=vendor/Tessel/src/shaders/gui.$stage
+        glslc -O -mfmt=num "$shader" -o "$shader.inc"
+    done
 )
 tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner \
     -C "$work" -cf - "cocktail-lemon-$version" | gzip -n -1 > "$root.tar.gz"

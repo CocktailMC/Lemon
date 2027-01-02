@@ -9,8 +9,18 @@ License:        Apache-2.0 AND OFL-1.1 AND Zlib
 URL:            https://github.com/CocktailMC/Lemon
 Source0:        %{name}-%{version}.tar.gz
 ExclusiveArch:  x86_64 aarch64
-BuildRequires:  cargo, gcc-c++, cmake, make, glslc, vulkan-loader-devel
+BuildRequires:  cargo, gcc-c++, cmake, make, vulkan-loader-devel
+%if 0%{?rhel} >= 9
+BuildRequires:  pkgconf-pkg-config, freetype-devel, harfbuzz-devel, dbus-devel
+BuildRequires:  libX11-devel, libXext-devel, libXcursor-devel, libXi-devel
+BuildRequires:  libXfixes-devel, libXrandr-devel, libXrender-devel, libXtst-devel
+BuildRequires:  libxkbcommon-devel, wayland-devel, wayland-protocols-devel, /usr/bin/wayland-scanner, pkgconfig(egl)
+Provides:       bundled(SDL3) = 3.4.22
+Provides:       bundled(SDL3_ttf) = 3.2.2
+%else
+BuildRequires:  glslc
 BuildRequires:  SDL3-devel >= 3.2, SDL3_ttf-devel >= 3.2
+%endif
 BuildRequires:  python3, desktop-file-utils
 Requires:       fontconfig, ca-certificates, xdg-utils
 Recommends:     keyutils, wqy-microhei-fonts
@@ -23,13 +33,27 @@ with a native Tessel interface for X11 and Wayland.
 %prep
 %autosetup -n %{name}-%{version} -p1
 
+%if 0%{?rhel} >= 9
+# Use the architecture-independent SPIR-V compiled in the source chroot.
+sed -i '/^find_program(GLSLC /d; s|COMMAND "[$]{GLSLC}".*|COMMAND "${CMAKE_COMMAND}" -E copy "${shader}.inc" "${output}"|' vendor/Tessel/CMakeLists.txt
+cp SDL/LICENSE.txt SDL-LICENSE
+cp SDL_ttf/LICENSE.txt SDL_ttf-LICENSE
+%endif
+
 %build
+features=static-ui
+%if 0%{?rhel} >= 9
+bash el-sdl.sh "$PWD/private" %{?_smp_build_ncpus}%{!?_smp_build_ncpus:4}
+export CMAKE_PREFIX_PATH="$PWD/private"
+export SDL_STATIC_LIB_DIR="$CMAKE_PREFIX_PATH/lib"
+features=static-sdl
+%endif
 export CARGO_NET_OFFLINE=true
 export TESSEL_LIB_DIR="$PWD/build/lemon"
 cmake -S . -B "$TESSEL_LIB_DIR" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release \
     -DFETCHCONTENT_SOURCE_DIR_INSTALLER_ZLIB="$PWD/zlib"
-cmake --build "$TESSEL_LIB_DIR" --target lemon_native --parallel %{_smp_build_ncpus}
-cargo build --frozen --release --features static-ui -j %{_smp_build_ncpus}
+cmake --build "$TESSEL_LIB_DIR" --target lemon_native --parallel %{?_smp_build_ncpus}%{!?_smp_build_ncpus:4}
+cargo build --frozen --release --features "$features" -j %{?_smp_build_ncpus}%{!?_smp_build_ncpus:4}
 python3 packaging/linux/notices.py > copyright
 cp vendor/Tessel/NOTICE Tessel-NOTICE
 cp zlib/LICENSE zlib-LICENSE
@@ -46,6 +70,9 @@ desktop-file-validate %{buildroot}%{_datadir}/applications/%{appid}.desktop
 
 %files
 %license LICENSE NOTICE copyright Tessel-NOTICE zlib-LICENSE teakber/fonts/OFL.txt
+%if 0%{?rhel} >= 9
+%license SDL-LICENSE SDL_ttf-LICENSE
+%endif
 %doc README.md
 %{_bindir}/%{name}
 %{_datadir}/applications/%{appid}.desktop

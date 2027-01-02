@@ -11,5 +11,5 @@ RUN apt-get -o Acquire::Retries=3 update && DEBIAN_FRONTEND=noninteractive \
     xz-utils fontconfig fonts-wqy-microhei mesa-vulkan-drivers xvfb xauth x11-utils \
     && rm -rf /var/lib/apt/lists/*
 
-COPY dependencies.sh /opt/dependencies.sh
+COPY dependencies.sh sdl-sources.sh /opt/
 RUN bash /opt/dependencies.sh

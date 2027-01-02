@@ -24,7 +24,7 @@ jobs:
       - name: Bundle locked sources for offline builds
         run: |
           sudo apt-get update
-          sudo apt-get install -y rpm
+          sudo apt-get install -y rpm glslc
           bash .copr/srpm.sh
           rpm -K --nosignature dist/copr/*.src.rpm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
