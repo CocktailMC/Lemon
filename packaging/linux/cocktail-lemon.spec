@@ -5,7 +5,7 @@ Summary:        Minecraft Java Edition launcher by CocktailMC
 Vendor:         CocktailMC
 License:        Apache-2.0 AND OFL-1.1 AND Zlib
 URL:            https://github.com/CocktailMC/Lemon
-ExclusiveArch:  x86_64
+ExclusiveArch:  x86_64 aarch64
 Requires:       fontconfig, xdg-utils, ca-certificates, vulkan-loader, libX11, libXext, libXcursor, libXi, libXfixes, libXrandr, libXScrnSaver, libxkbcommon, libwayland-client, libwayland-cursor, libwayland-egl
 Recommends:     keyutils, wqy-microhei-fonts
 

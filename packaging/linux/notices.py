@@ -1,15 +1,17 @@
 """Include the original notices from the locked Linux Rust dependency tree."""
 import json
+import platform
 from pathlib import Path
 import subprocess
 
 metadata = json.loads(subprocess.check_output([
     "cargo", "metadata", "--locked", "--format-version", "1",
-    "--filter-platform", "x86_64-unknown-linux-gnu",
+    "--filter-platform", f"{platform.machine()}-unknown-linux-gnu",
 ]))
 for name in ("NOTICE", "LICENSE", "teakber/fonts/OFL.txt"):
     print(Path(name).read_text())
-print("See also SDL.txt, SDL_ttf.txt and zlib.txt in this directory.")
+if Path("/opt/sdl/licenses").is_dir():
+    print("See also SDL.txt, SDL_ttf.txt and zlib.txt in this directory.")
 print("Rust dependencies (including build dependencies)")
 for package in sorted(metadata["packages"], key=lambda p: (p["name"], p["version"])):
     if package["source"] is None:

@@ -5,8 +5,11 @@ trap 'echo "Portable check failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 version=$1 lib=$2 doc=$3 work=$4
 export SDL_STATIC_LIB_DIR=/opt/sdl/lib
 cargo build --locked --release --features static-sdl -j 4
+arch=$(uname -m)
+filters=()
+if [[ $arch == x86_64 ]]; then filters=(--x86); fi
 for variant in dynamic static; do
-    name="cocktail-lemon-$version-linux-x86_64-$variant"
+    name="cocktail-lemon-$version-linux-$arch-$variant"
     dir="$work/$name"
     mkdir "$dir"
     if [[ $variant == dynamic ]]; then
@@ -17,7 +20,7 @@ for variant in dynamic static; do
     cp -a "$doc" "$dir/licenses"
     archive="/out/$name.tar.xz"
     tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$SOURCE_DATE_EPOCH" \
-        -C "$work" -cf - "$name" | xz -T1 --x86 --lzma2=preset=9e > "$archive"
+        -C "$work" -cf - "$name" | xz -T1 "${filters[@]}" --lzma2=preset=9e > "$archive"
     # Verify the archive as downloaded, relocated outside the build and staging trees.
     check=$(mktemp -d)
     tar -xJf "$archive" -C "$check"

@@ -9,10 +9,13 @@ cd "$work"
 id=io.github.CocktailMC.Lemon
 [[ $(dpkg-deb --field "$deb" Version) == "$version-1" ]]
 [[ $(rpm -qp --qf '%{VERSION}-%{RELEASE}' "$rpm") == "$version-1" ]]
+[[ $(dpkg-deb --field "$deb" Architecture) == "$(dpkg --print-architecture)" ]]
+[[ $(rpm -qp --qf '%{ARCH}' "$rpm") == "$(uname -m)" ]]
 dpkg-deb --extract "$deb" deb
 mkdir rpm
 (cd rpm && rpm2cpio "$rpm" | cpio -idm --quiet)
 unsquashfs -quiet -no-progress -d snap "$snap"
+grep -Fxq "architectures: [$(dpkg --print-architecture)]" snap/meta/snap.yaml
 snap pack --check-skeleton snap
 "$appimage" --appimage-extract > /dev/null
 [[ $("$appimage" --appimage-extract-and-run --version) == "lemon $version" ]]

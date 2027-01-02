@@ -1,0 +1,52 @@
+%global debug_package %{nil}
+%global appid io.github.CocktailMC.Lemon
+
+Name:           cocktail-lemon
+Version:        @VERSION@
+Release:        @RELEASE@%{?dist}
+Summary:        Minecraft Java Edition launcher by CocktailMC
+License:        Apache-2.0 AND OFL-1.1 AND Zlib
+URL:            https://github.com/CocktailMC/Lemon
+Source0:        %{name}-%{version}.tar.gz
+ExclusiveArch:  x86_64 aarch64
+BuildRequires:  cargo, gcc-c++, cmake, make, glslc, vulkan-loader-devel
+BuildRequires:  SDL3-devel >= 3.2, SDL3_ttf-devel >= 3.2
+BuildRequires:  python3, desktop-file-utils
+Requires:       fontconfig, ca-certificates, xdg-utils
+Recommends:     keyutils, wqy-microhei-fonts
+Provides:       bundled(zlib) = 1.4
+
+%description
+Cocktail Lemon manages Minecraft Java Edition instances, loaders and resources
+with a native Tessel interface for X11 and Wayland.
+
+%prep
+%autosetup -n %{name}-%{version} -p1
+
+%build
+export CARGO_NET_OFFLINE=true
+export TESSEL_LIB_DIR="$PWD/build/lemon"
+cmake -S . -B "$TESSEL_LIB_DIR" -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release \
+    -DFETCHCONTENT_SOURCE_DIR_INSTALLER_ZLIB="$PWD/zlib"
+cmake --build "$TESSEL_LIB_DIR" --target lemon_native --parallel %{_smp_build_ncpus}
+cargo build --frozen --release --features static-ui -j %{_smp_build_ncpus}
+python3 packaging/linux/notices.py > copyright
+cp vendor/Tessel/NOTICE Tessel-NOTICE
+cp zlib/LICENSE zlib-LICENSE
+
+%install
+install -Dm755 target/release/lemon %{buildroot}%{_bindir}/%{name}
+XDG_DATA_HOME=%{buildroot}%{_datadir} %{buildroot}%{_bindir}/%{name} --install-desktop
+sed -e 's/@ID@/%{appid}/g' -e 's/@EXEC@/%{name}/g' packaging/linux/lemon.desktop.in \
+    > %{buildroot}%{_datadir}/applications/%{appid}.desktop
+
+%check
+test "$(%{buildroot}%{_bindir}/%{name} --version)" = "lemon %{version}"
+desktop-file-validate %{buildroot}%{_datadir}/applications/%{appid}.desktop
+
+%files
+%license LICENSE NOTICE copyright Tessel-NOTICE zlib-LICENSE teakber/fonts/OFL.txt
+%doc README.md
+%{_bindir}/%{name}
+%{_datadir}/applications/%{appid}.desktop
+%{_datadir}/icons/hicolor/*/apps/%{appid}.*

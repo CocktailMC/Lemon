@@ -10,9 +10,19 @@ permissions:
   contents: read
 
 jobs:
-  linux-x86_64:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            output: dist
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            output: dist/aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     steps:
       - name: Check out Lemon and Tessel
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,19 +37,19 @@ jobs:
       - name: Upload Linux packages and checksums
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cocktail-lemon-linux-x86_64
-          path: dist/
+          name: cocktail-lemon-linux-${{ matrix.arch }}
+          path: ${{ matrix.output }}/
           if-no-files-found: error
           compression-level: 0
       - name: Upload dynamic portable archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/*-dynamic.tar.xz
+          path: ${{ matrix.output }}/*-dynamic.tar.xz
           if-no-files-found: error
           archive: false
       - name: Upload static portable archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: dist/*-static.tar.xz
+          path: ${{ matrix.output }}/*-static.tar.xz
           if-no-files-found: error
           archive: false

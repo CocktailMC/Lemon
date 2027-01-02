@@ -1,6 +1,6 @@
 Package: cocktail-lemon
 Version: @VERSION@-1
-Architecture: amd64
+Architecture: @ARCH@
 Section: games
 Priority: optional
 Maintainer: CocktailMC contributors <noreply@github.com>

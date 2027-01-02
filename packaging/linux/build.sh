@@ -2,6 +2,12 @@
 # Invoked by package.sh in the isolated Bookworm builder.
 set -euo pipefail
 cd /src
+arch=$(uname -m)
+debarch=$(dpkg --print-architecture)
+case "$arch:$debarch" in
+    x86_64:amd64|aarch64:arm64) ;;
+    *) echo "Unsupported builder: $arch/$debarch" >&2; exit 1 ;;
+esac
 version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unsupported package version: $version" >&2; exit 1; }
 if [[ -n ${LEMON_TAG:-} && "$LEMON_TAG" != "v$version" ]]; then
@@ -54,22 +60,22 @@ if [[ ${PORTABLE_ONLY:-0} == 1 ]]; then
     exit 0
 fi
 
-deb=/out/cocktail-lemon_${version}-1_amd64.deb
-rpm=/out/cocktail-lemon-$version-1.x86_64.rpm
-snap=/out/cocktail-lemon_${version}_amd64.snap
-appimage=/out/Cocktail-Lemon-$version-x86_64.AppImage
+deb=/out/cocktail-lemon_${version}-1_${debarch}.deb
+rpm=/out/cocktail-lemon-$version-1.$arch.rpm
+snap=/out/cocktail-lemon_${version}_${debarch}.snap
+appimage=/out/Cocktail-Lemon-$version-$arch.AppImage
 
 mkdir "$root/DEBIAN"
-sed "s/@VERSION@/$version/g" packaging/linux/control.in > "$root/DEBIAN/control"
+sed "s/@VERSION@/$version/g;s/@ARCH@/$debarch/g" packaging/linux/control.in > "$root/DEBIAN/control"
 dpkg-deb --root-owner-group -Zxz --build "$root" "$deb"
 rm -r "$root/DEBIAN"
 
 rpmbuild -bb --define "_topdir $work/rpmbuild" --define "lemon_version $version" \
     --define "lemon_root $root" packaging/linux/cocktail-lemon.spec
-cp "$work/rpmbuild/RPMS/x86_64/$(basename "$rpm")" "$rpm"
+cp "$work/rpmbuild/RPMS/$arch/$(basename "$rpm")" "$rpm"
 
 mkdir -p "$root/meta/gui"
-sed "s/@VERSION@/$version/g" packaging/linux/snap.yaml.in > "$root/meta/snap.yaml"
+sed "s/@VERSION@/$version/g;s/@ARCH@/$debarch/g" packaging/linux/snap.yaml.in > "$root/meta/snap.yaml"
 cp "$share/icons/hicolor/256x256/apps/$id.png" "$root/meta/gui/icon.png"
 sed 's|^Icon=.*|Icon=${SNAP}/meta/gui/icon.png|' "$desktop" > "$root/meta/gui/$id.desktop"
 snap pack --check-skeleton "$root"

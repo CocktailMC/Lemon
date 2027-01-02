@@ -1,3 +1,3 @@
 [submodule "vendor/Tessel"]
 	path = vendor/Tessel
-	url = git@github.com:CocktailMC/Tessel.git
+	url = https://github.com/CocktailMC/Tessel.git

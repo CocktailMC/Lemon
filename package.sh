@@ -7,8 +7,9 @@ case "$*" in
     --bare) portable_only=1 ;;
     *) echo "Usage: ./package.sh [--bare]" >&2; exit 2 ;;
 esac
-if [[ $(uname -m) != x86_64 ]]; then
-    echo 'Linux packaging currently requires an x86_64 builder.' >&2
+arch=$(uname -m)
+if [[ $arch != x86_64 && $arch != aarch64 ]]; then
+    echo 'Linux packaging currently requires an x86_64 or aarch64 builder.' >&2
     exit 1
 fi
 engine=${CONTAINER_ENGINE:-}
@@ -40,6 +41,7 @@ tar --exclude=.git -cf - Cargo.toml Cargo.lock build.rs CMakeLists.txt *.hpp tea
     "$image" bash packaging/linux/build.sh
 out=dist
 if [[ $portable_only == 1 ]]; then out=dist/bare; fi
+if [[ $arch == aarch64 ]]; then out="$out/$arch"; fi
 mkdir -p "$out"
 cp -R "$work/out/." "$out/"
 (cd "$out" && sha256sum --check SHA256SUMS)

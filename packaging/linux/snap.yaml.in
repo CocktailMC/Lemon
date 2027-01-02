@@ -5,7 +5,7 @@ description: |
   Manage Minecraft Java Edition instances, loaders and resources
   with Cocktail Lemon's native Tessel interface for X11 and Wayland.
 license: Apache-2.0
-architectures: [amd64]
+architectures: [@ARCH@]
 base: core24
 grade: stable
 confinement: classic

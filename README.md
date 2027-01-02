@@ -2,7 +2,7 @@
 
 Cocktail Lemon 是 [CocktailMC](https://github.com/CocktailMC) 旗下的 Minecraft Java 版启动器。它使用 Cocktail Teakber 设计系统和同系列的 [Cocktail Tessel](https://github.com/CocktailMC/Tessel) 原生界面框架。Lemon 由 CocktailMC 独立开发，与 Mojang 或 Microsoft 没有关联。
 
-项目面向 Linux、Windows、macOS 和 FreeBSD，移动端仍在评估。当前实现和验证环境为 Linux x86-64。Rust 负责应用状态、版本扫描、实例配置、下载校验、Java 运行时安装和游戏启动。C++20 直接调用 Tessel 的窗口和绘制接口。启动器无需 Python 或 WebView。
+项目面向 Linux、Windows、macOS 和 FreeBSD，当前支持 Linux x86-64，并提供实验性的 Linux ARM64 支持。Rust 负责应用状态、版本扫描、实例配置、下载校验、Java 运行时安装和游戏启动。C++20 直接调用 Tessel 的窗口和绘制接口。启动器无需 Python 或 WebView。
 
 ## 许可证
 
@@ -12,13 +12,19 @@ Cocktail Lemon 是 [CocktailMC](https://github.com/CocktailMC) 旗下的 Minecra
 
 ## Cocktail Lemon Studio
 
-窗口采用 Cocktail Lemon Studio 的启动台、实例库、资源中心和设置布局，使用 Teakber 字体和 SVG 图标。默认窗口为 1152 × 720，按原型的 1440 × 900 比例缩放，最小可操作尺寸为 640 × 400。在“设置 → 启动器偏好”中切换明暗主题，或用 `--dark` 启动。字体许可见 [OFL.txt](teakber/fonts/OFL.txt)。
+窗口采用 Cocktail Lemon Studio 的启动台、实例库、资源中心和设置布局，使用 Teakber 字体和 SVG 图标。默认窗口为 1152 × 720，按原型的 1440 × 900 比例缩放，最小可操作尺寸为 540 × 338。可用区域小于默认窗口时自动最大化。在“设置 → 启动器偏好”中切换明暗主题，或用 `--dark` 启动。字体许可见 [OFL.txt](teakber/fonts/OFL.txt)。
 
 无边框窗口的右上角依次为最小化、最大化或还原、关闭。拖动左侧标志或顶栏空白位置可移动窗口，拖动四边和四角调整大小。支持窗口命中事件的桌面还可以双击顶栏空白位置切换最大化。窗口大小由桌面窗口管理器负责，游戏的全屏和分辨率设置独立保存。
 
 `window_bar.hpp` 处理标题栏命中区域和按钮绘制。导航下划线、页面与窗口动画复用 Tessel 缓存的顶栏和内容，动画结束后回到事件等待。
 
 `src/art.rs` 按需绘制 [实例库](teakber/lemon/library.svg)、[启动台](teakber/lemon/launch.svg)、[资源中心](teakber/lemon/resources.svg) 和 [设置](teakber/lemon/settings.svg) 的静态部分。Rust 复用一张全尺寸画布，按需用 LZ4 无损缓存八种页面背景和最近三个合成画面。每张缓存上限 512 KiB，超出时直接绘制。`src/screens.rs` 生成动态字段和点击区域。`src/ui.rs` 处理交互与后台任务，`teakber.cpp` 合并鼠标移动事件，通过 Tessel 的 `Frame` 绘制控件和位图。动态版的原生前端编译为独立的 `liblemon_ui.so`，静态版复用同一组目标文件。升级 Tessel 时需检查其内部窗口循环、`cachedRaster` 和 `translucent` 接口。
+
+## Linux ARM64 手机
+
+在 Fedora KDE Plasma Mobile 上使用下方的源码构建流程。建议横屏使用，竖屏沿用等比缩放的桌面布局。触屏点击控件，在启动台左右滑动切换实例，在实例库和资源列表上下滑动翻页。内存刻度仍支持拖动。
+
+ARM64 安装原版游戏时使用对应架构的 Temurin JDK，跳过 Mojang 的 Linux x86-64 运行时。对于 Minecraft 1.21.1 等使用标准 LWJGL 的版本，Lemon 从 Maven Central 获取同版本的 Linux ARM64 原生库，按[内置清单](src/install/lwjgl-arm64.txt)校验。未收录的 LWJGL 版本、部分旧版游戏和带有定制原生库的游戏版本暂不支持。Horizon 仅提供 Linux x86-64 版本。启动器支持触控，游戏本身的输入方式由游戏和模组决定。
 
 ## 构建和启动
 
@@ -29,11 +35,7 @@ Cocktail Lemon 是 [CocktailMC](https://github.com/CocktailMC) 旗下的 Minecra
 cargo run
 ```
 
-Tessel 子模块默认使用 SSH。没有配置 GitHub SSH 密钥时，可在首次构建前执行以下命令，仅为当前项目切换到 HTTPS。
-
-```bash
-git config submodule.vendor/Tessel.url https://github.com/CocktailMC/Tessel.git
-```
+Tessel 子模块默认通过 HTTPS 获取。
 
 ## Release 与裸包
 
@@ -45,7 +47,7 @@ git config submodule.vendor/Tessel.url https://github.com/CocktailMC/Tessel.git
 | `cargo build --locked --release --features static-ui` | 静态链接 Lemon UI 和 Tessel，运行时使用系统 SDL3 和 SDL3_ttf。 |
 | `cargo build --locked --release --features static-sdl` | 另将 SDL3 和 SDL3_ttf 静态链接进程序。构建机需提供两个静态库，可用 `SDL_STATIC_LIB_DIR` 指定目录。 |
 
-在 Linux x86-64 上，安装 Git 和 Podman 或 Docker 后可直接运行 `./package.sh --bare`。脚本独立准备编译环境，在 `dist/bare/` 下生成两个可分发的 `.tar.xz` 和 `SHA256SUMS`。选择一个包解压，在解压目录运行 `./lemon`。无需安装到系统，支持 `./lemon --install-desktop`。
+在 Linux x86-64 或 ARM64 上，安装 Git 和 Podman 或 Docker 后可直接运行 `./package.sh --bare`。脚本独立准备编译环境，在 `dist/bare/`（ARM64 为 `dist/bare/aarch64/`）下生成两个可分发的 `.tar.xz` 和 `SHA256SUMS`。选择一个包解压，在解压目录运行 `./lemon`。无需安装到系统，支持 `./lemon --install-desktop`。
 
 - **dynamic** 随包提供 Lemon UI、Tessel、SDL3、SDL3_ttf 和安装器专用的 zlib，移动时请保留整个目录。
 - **static** 使用 `static-sdl`，目录中只有一个可执行文件和许可文档。安装 Forge 时向独立的临时目录写入专用 zlib，安装结束后随临时目录清理。系统仍需提供 glibc、libstdc++、Vulkan、FreeType、HarfBuzz 和桌面环境。
@@ -54,14 +56,16 @@ git config submodule.vendor/Tessel.url https://github.com/CocktailMC/Tessel.git
 
 ## Linux 自动打包
 
-在 Linux x86-64 主机上安装 Git 和 Podman 或 Docker，在仓库根目录运行以下命令。首次构建需要联网，编译器和打包工具都在容器内运行。
+在 Linux x86-64 或 ARM64 主机上安装 Git 和 Podman 或 Docker，在仓库根目录运行以下命令。首次构建需要联网，编译器和打包工具都在容器内运行。
 
 ```bash
 ./package.sh
-(cd dist && sha256sum -c SHA256SUMS)
+out=dist
+if [ "$(uname -m)" = aarch64 ]; then out=dist/aarch64; fi
+(cd "$out" && sha256sum -c SHA256SUMS)
 ```
 
-脚本优先使用 Podman，可用 `CONTAINER_ENGINE=docker ./package.sh` 指定 Docker。构建缓存位于 `build/packages/cache/`。四种安装包复用动态版 Release，同时生成以上两种裸包。版本号取自 `Cargo.toml`。输出在 `dist/`，校验通过后再安装。下例以 0.1.0 为例，选择一种格式即可。
+脚本优先使用 Podman，可用 `CONTAINER_ENGINE=docker ./package.sh` 指定 Docker。构建缓存位于 `build/packages/cache/`。四种安装包复用动态版 Release，同时生成以上两种裸包。版本号取自 `Cargo.toml`。x86-64 输出在 `dist/`，ARM64 输出在 `dist/aarch64/`。下表以 x86-64 为例。ARM64 的 RPM 和 AppImage 文件名使用 `aarch64`，DEB 和 Snap 使用 `arm64`。
 
 | 包格式 | 在 `dist/` 中执行 |
 | --- | --- |
@@ -74,7 +78,20 @@ RPM、DEB 和 Snap 安装后可从应用菜单或用 `cocktail-lemon` 打开。A
 
 目标系统需要 glibc 2.36 或更新版本、兼容 GCC 12 的 libstdc++、Vulkan 1.3 驱动、FreeType、HarfBuzz、fontconfig 和中文字体，以及 X11 或 Wayland 桌面。包内含 Tessel、SDL3、SDL3_ttf 和 Forge 安装器专用的 zlib。游戏文件和 Java 运行时由启动器按需安装。
 
-[Linux packages 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/linux-packages.yml) 在推送到 `main`、推送 `v*` 标签或手动运行时构建。版本标签必须与 Cargo 版本一致，例如 `v0.1.0`。从运行详情的 Artifacts 单独下载动态版或静态版裸包，也可以下载包含全部格式及校验文件的 `cocktail-lemon-linux-x86_64`。工作流只上传构建产物，不发布到 Snap Store 或 GitHub Releases。
+[Linux packages 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/linux-packages.yml) 在推送到 `main`、推送 `v*` 标签或手动运行时构建。版本标签必须与 Cargo 版本一致，例如 `v0.1.0`。从运行详情的 Artifacts 单独下载动态版或静态版裸包，也可以下载包含全部格式及校验文件的 `cocktail-lemon-linux-x86_64` 或 `cocktail-lemon-linux-aarch64`。工作流只上传构建产物，不发布到 Snap Store 或 GitHub Releases。
+
+## Fedora COPR
+
+目标仓库为 [tequla/Lemon](https://copr.fedorainfracloud.org/coprs/tequla/Lemon/)。对应 Fedora 版本和架构的构建成功后，可用以下命令安装或更新。
+
+```bash
+sudo dnf copr enable tequla/Lemon
+sudo dnf install cocktail-lemon
+```
+
+[Fedora COPR 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/copr.yml)在推送到 `main` 或手动触发时运行。产物为 `cocktail-lemon-srpm`。维护者在仓库 Actions Secrets 设置 `COPR_CONFIG`（COPR API 页面提供的完整配置）后，主分支会向已创建的 `tequla/Lemon` 提交源码包并等待构建。未设置凭据时仅生成源码包。也可在 COPR 选择 SCM 的 Make srpm 方式，通过 `.copr/Makefile` 构建，避免同时启用两种提交方式。
+
+本地执行 `bash .copr/srpm.sh` 生成 `dist/copr/*.src.rpm`。源码包包含锁定的 Rust 依赖、Tessel 和校验过的 zlib。二进制构建使用系统 SDL3 和 SDL3_ttf，支持在无网络的 Fedora 构建环境中执行 `rpmbuild --rebuild`。Release 包含提交时间与短哈希，同一版本的后续构建可由 DNF 更新。
 
 ## Linux 桌面与任务栏
 
@@ -126,7 +143,7 @@ Fabric 的启动配置、Quilt 专用接口、加载器的独立校验文件仍�
 - **Forge 和 NeoForge** 从 [Forge](https://files.minecraftforge.net/net/minecraftforge/forge/) 或 [NeoForged](https://maven.neoforged.net/) 的官方仓库读取 SHA-256，校验安装器后再执行。Lemon 在临时目录运行安装器的客户端模式，保留原有启动器配置和同名游戏文件。使用新版安装器格式，旧版 Forge 从 1.12.2 的 14.23.5.2851 起筛选。NeoForge 1.20.1 单独命名，避免与 Forge 配置冲突。
 - **Horizon / Rust** 在“资源中心 → Minecraft”中选择“Horizon / Rust”。Lemon 从 [官方发行页](https://github.com/horizon-rust/horizon/releases) 获取 Linux x86-64 启动器，校验 SHA-256 后，通过 [Horizon 命令行](https://github.com/horizon-rust/horizon/blob/main/docs/launcher-commands.md) 安装并检查游戏客户端。随后点击“打开 Horizon”，在 Horizon 中登录 Microsoft、准备资源和游玩。已有 Horizon 版本时只下载新版本，保留原来的实例选择。Lemon 托管的启动器位于 `$XDG_DATA_HOME/cocktail-lemon/horizon`，默认在 `~/.local/share` 下。游戏和存档由 Horizon 管理。实例库提供独立入口，Java 版模组、内存和离线会话不会转给 Horizon。
 - **Modrinth** 选定目标实例后搜索模组、资源包或光影。模组按游戏版本和加载器匹配，原版可安装资源包。点击“查看安装清单”会优先选择兼容的正式版，解析必要依赖。请核对清单再安装。下载文件会经过 SHA-512 和归档检查，同名但内容不同的文件会保留，已停用资源不会自动重新启用。安装完成后可通过任务详情进入该实例的本地资源。
-- **Java / JDK** 安装适用于 Linux x64 的 Eclipse Temurin JDK 8、16、17、21 或 25。下载自 Adoptium，校验 SHA-256 后解压到游戏目录下的 `runtime/temurin-版本`，不修改系统配置。可以为实例指定已安装的兼容版本或恢复自动匹配。启动时优先使用 `--java`，其次是实例指定的 JDK、匹配的托管 JDK、游戏自带运行环境、系统 Java。
+- **Java / JDK** 安装适用于 Linux x64 或 ARM64 的 Eclipse Temurin JDK 8、16、17、21 或 25。下载自 Adoptium，校验 SHA-256 后解压到游戏目录下的 `runtime/temurin-版本`（ARM64 目录追加 `-aarch64`），不修改系统配置。可以为实例指定已安装的兼容版本或恢复自动匹配。启动时优先使用 `--java`，其次是实例指定的 JDK、匹配的托管 JDK、游戏自带运行环境、系统 Java。
 - **本地资源** 管理当前实例目录中的文件。
 
 资源中心在后台读取当前游戏目录中的 `mods/*.jar`、`resourcepacks/*.zip`、`shaderpacks/*.zip` 以及带 `.disabled` 后缀的文件。按 `/` 搜索名称、文件名或类别，支持按启用状态筛选和滚轮翻页。每页显示六项。单击一行可查看详情，按 Ctrl+R 重新扫描。资源名称和版本优先读取 Fabric、Quilt、Forge 和 NeoForge 元数据，资源包说明来自 `pack.mcmeta` 或内置的中文介绍，缺失时使用文件名。版本和加载器栏显示当前实例的配置，不代表兼容性检测结果。
@@ -154,6 +171,8 @@ Fabric 的启动配置、Quilt 专用接口、加载器的独立校验文件仍�
 **中国大陆本地账户** 点击右上角“登录”，输入 3–16 位英文字母、数字或下划线组成的昵称，选择“本地账户”。也可以在启动已安装实例时选择“本地启动”。公网出口 IP 的地区码为 `CN` 时可直接使用昵称，无需先登录 Microsoft。相同昵称对应固定的本地 UUID，大小写不同会改变 UUID。本地身份与 Microsoft 账户的玩家数据可能不同，无法进入要求正版验证的服务器或使用 Realms。
 
 选择本地账户时，Lemon 会向 [Country.is](https://country.is/) 发起 HTTPS 请求。服务不可用或响应无效时尝试 [Cloudflare Trace](https://developers.cloudflare.com/fundamentals/reference/cdn-cgi-endpoint/)。服务会看到本次请求的出口 IP，Lemon 不发送玩家名、凭据或实例信息，也不保存 IP。结果在进程内有效 30 秒，过期后启动时重新检测，排队期间过期也会重查。代理会影响检测结果。港澳台、其他地区及地区无法确认时可使用 Microsoft 登录或恢复已验证会话。系统语言和时区不参与判断。
+
+在使用 systemd-resolved 的 Linux 上，可在 `~/.lemon/local-interface` 写入单个网卡名（例如 `wlan0`），让本地账户地区检测使用该网卡的 DNS 和 IPv4 直连。需要系统提供 resolvectl、timeout 和 curl。指定网卡不可用时检测失败，移除该文件即可恢复默认网络。此设置只影响地区检测。
 
 **Microsoft 个人账户** 点击右上角“登录 → Microsoft 登录”，在系统浏览器中完成授权。桌面端使用授权码和 PKCE，临时监听本机回环端口。通过 Xbox Live 和 XSTS 换取 Minecraft 会话后检查游戏授权和 Java 版玩家资料。启动器使用返回的玩家名、UUID 和访问令牌。默认只在本次运行中保留登录状态。请只安装可信的 Java、实例和模组，运行中的游戏会收到会话信息。
 

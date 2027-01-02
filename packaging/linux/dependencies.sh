@@ -10,8 +10,13 @@ fetch() {
     echo "$3  $2" | sha256sum --check
 }
 
-fetch https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64 \
-    /opt/appimage-runtime 2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
+arch=$(uname -m)
+case "$arch" in
+    x86_64) hash=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
+    aarch64) hash=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
+    *) exit 1 ;;
+esac
+fetch "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$arch" /opt/appimage-runtime "$hash"
 # SDL 3.4.22 and SDL_ttf 3.2.2, with both desktop drivers dynamically loaded.
 fetch https://codeload.github.com/libsdl-org/SDL/tar.gz/4efb4a0d95e8187a77f2574d197e6843e483c5bf \
     SDL.tar.gz 712c9ca459f1becf42fd141c5544f0ddb88050187430716049ea0c5d2cfb375e
