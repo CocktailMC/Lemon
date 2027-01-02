@@ -982,21 +982,23 @@ mod tests {
         art.render(view.route, false, game.svg)?;
         view.hub.tab = Tab::Horizon;
         let horizon = screen(&state, &mut view, &art);
-        assert!(
+        assert_eq!(
             horizon
                 .targets
                 .iter()
-                .any(|(name, _)| name == "get-horizon")
+                .any(|(name, _)| name == "get-horizon"),
+            cfg!(target_arch = "x86_64")
         );
         art.render(view.route, false, horizon.svg)?;
         view.hub.horizon.game = Some("nightly-2026-12-31-b7fad5b".into());
         view.hub.horizon.launcher = "0.2.179".into();
         let horizon = screen(&state, &mut view, &art);
-        assert!(
+        assert_eq!(
             horizon
                 .targets
                 .iter()
-                .any(|(name, _)| name == "open-horizon")
+                .any(|(name, _)| name == "open-horizon"),
+            cfg!(target_arch = "x86_64")
         );
         art.render(view.route, true, horizon.svg)?;
         view.route = Page::Settings;

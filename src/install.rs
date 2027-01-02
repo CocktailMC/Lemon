@@ -4,6 +4,7 @@ mod forge;
 pub mod horizon;
 pub mod jdk;
 pub mod modrinth;
+pub(crate) mod native;
 mod source;
 use crate::{game::allowed, profiles::valid_id};
 use anyhow::{Context, Result, ensure};
@@ -100,7 +101,16 @@ fn download_verified(
         hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()),
         "无效 SHA-256"
     );
-    let mut input = agent.get(url).call()?.into_body().into_reader();
+    // A large JDK can take longer than the metadata deadline on mobile.
+    // Keep the per-read timeout so stalled transfers still fail promptly.
+    let mut input = agent
+        .get(url)
+        .config()
+        .timeout_global(Some(Duration::from_secs(1800)))
+        .build()
+        .call()?
+        .into_body()
+        .into_reader();
     let mut digest = Sha256::new();
     let mut count = 0u64;
     let mut buf = vec![0; 128 * 1024];
@@ -366,7 +376,8 @@ pub fn install(
             if !allowed(lib)? {
                 continue;
             }
-            let artifact = &lib["downloads"]["artifact"];
+            let native = native::artifact(lib, std::env::consts::ARCH)?;
+            let artifact = native.as_ref().unwrap_or(&lib["downloads"]["artifact"]);
             if !artifact.is_null() {
                 batch.files.push((
                     artifact.clone(),
@@ -375,6 +386,10 @@ pub fn install(
                 ));
             }
             if let Some(key) = lib["natives"]["linux"].as_str() {
+                ensure!(
+                    !cfg!(target_arch = "aarch64") || key.contains("arm64"),
+                    "此旧版游戏未提供 Linux ARM64 原生库"
+                );
                 let info = &lib["downloads"]["classifiers"][key.replace("${arch}", "64")];
                 let path = root.join("libraries").join(relative(field(info, "path")?)?);
                 natives.push(path.clone());
@@ -393,7 +408,12 @@ pub fn install(
             let managed = data["javaVersion"]["majorVersion"]
                 .as_u64()
                 .is_some_and(|v| jdk::installed(root, v));
-            if !managed {
+            if !managed && cfg!(target_arch = "aarch64") {
+                let major = data["javaVersion"]["majorVersion"]
+                    .as_u64()
+                    .context("缺少 Java 版本")?;
+                jdk::download(root, major, &progress)?;
+            } else if !managed {
                 batch.runtime(root, component)?;
             }
         }

@@ -65,11 +65,13 @@ struct WindowRegions {
     }
 };
 
+inline constexpr int minWidth=540, minHeight=338;
+
 struct WindowFrame {
     SDL_Window* window;
     WindowRegions regions;
     explicit WindowFrame(SDL_Window* w):window(w) {
-        if (!SDL_SetWindowBordered(w,false) || !SDL_SetWindowMinimumSize(w,640,400) ||
+        if (!SDL_SetWindowBordered(w,false) || !SDL_SetWindowMinimumSize(w,minWidth,minHeight) ||
             !SDL_SetWindowHitTest(w,WindowRegions::callback,&regions))
             throw std::runtime_error(SDL_GetError());
     }

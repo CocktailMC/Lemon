@@ -67,7 +67,7 @@ struct Layout {
     float scale = bar.scale;
     Rect hero{(width - 1440*scale)/2, (height - 900*scale)/2, 1440*scale, 900*scale};
 
-    bool small() const { return width < 640 || height < 400; }
+    bool small() const { return width < minWidth || height < minHeight; }
 
     Rect bounds(const Control& c) const {
         auto r = c.rect;
@@ -173,7 +173,7 @@ void paint(Frame f, const View& v, const Layout& layout,
     const float width=layout.width, height=layout.height;
     f.fill({0,0,width,height},bg);
     if (layout.small()) {
-        f.text({16,16,width-32,32},"请放大窗口至 640 × 400",16,ink);
+        f.text({16,16,width-32,32},"请放大窗口至 540 × 338",16,ink);
         return;
     }
     auto hero=layout.hero;
@@ -231,6 +231,10 @@ void paint(Frame f, const View& v, const Layout& layout,
 void loop(SDL_Window* window, ct_frame* raw, void* data) {
     auto& client = *static_cast<Client*>(data);
     WindowFrame frame(window);
+    SDL_Rect usable{};
+    if (SDL_GetDisplayUsableBounds(SDL_GetDisplayForWindow(window), &usable) &&
+        (usable.w < 1152 || usable.h < 720))
+        SDL_MaximizeWindow(window);
     setWindowIcon(window, client);
     Motion motion;
     MemoryDial dial;
@@ -246,6 +250,8 @@ void loop(SDL_Window* window, ct_frame* raw, void* data) {
         SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_POINTER), SDL_DestroyCursor);
     float mx=-1, my=-1;
     if (SDL_GetMouseFocus() == window) SDL_GetMouseState(&mx, &my);
+    float touchX=0, touchY=0;
+    bool swiping=false;
     int pressed=-1, hovered=-1, click=-1;
     bool refresh=true, redraw=true;
     bool dragging=false, rulerFocus=false;
@@ -420,6 +426,7 @@ void loop(SDL_Window* window, ct_frame* raw, void* data) {
                 break;
             case SDL_EVENT_WINDOW_RESIZED:
             case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
+                swiping=false;
                 geometry = layout(window);
                 redraw = true;
                 pressed = -1;
@@ -428,6 +435,7 @@ void loop(SDL_Window* window, ct_frame* raw, void* data) {
                 break;
             case SDL_EVENT_WINDOW_FOCUS_LOST:
             case SDL_EVENT_WINDOW_MOUSE_LEAVE:
+                swiping=false;
                 redraw |= dragging;
                 held=None;
                 pressed = -1;
@@ -487,11 +495,27 @@ void loop(SDL_Window* window, ct_frame* raw, void* data) {
                     redraw=true;
                     break;
                 }
+                // SDL synthesizes a left mouse button for the primary finger.
+                // Page only on release so a swipe never activates a row.
+                if (down) {
+                    swiping=event.button.which==SDL_TOUCH_MOUSEID && my>=90*geometry.scale;
+                    touchX=mx;
+                    touchY=my;
+                } else if (swiping) {
+                    swiping=false;
+                    const float dx=mx-touchX, dy=my-touchY;
+                    if (std::max(std::abs(dx),std::abs(dy))>=36) {
+                        pressed=-1;
+                        if (std::abs(dy)>std::abs(dx)) key=dy<0?"wheel+":"wheel-";
+                        else key=dx<0?"right":"left";
+                        break;
+                    }
+                }
                 int target = geometry.hit(view, mx, my);
                 if (down) {
                     dragging=rulerFocus=target>=0 && view.controls[target].kind==Kind::Ruler;
                     pressed=dragging ? -1 : target;
-                    if (dragging) adjust();
+                    if (dragging) { swiping=false; adjust(); }
                     else if (target<0 && view.editing && view.depth==0) key="enter";
                 } else {
                     if (target >= 0 && target == pressed) {

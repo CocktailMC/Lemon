@@ -6,7 +6,12 @@ use std::io::Seek;
 pub const MAJORS: [u64; 5] = [25, 21, 17, 16, 8];
 
 fn home(root: &Path, major: u64) -> PathBuf {
-    root.join("runtime").join(format!("temurin-{major}"))
+    let dir = root.join("runtime");
+    if cfg!(target_arch = "aarch64") {
+        dir.join(format!("temurin-{major}-aarch64"))
+    } else {
+        dir.join(format!("temurin-{major}"))
+    }
 }
 pub fn installed(root: &Path, major: u64) -> bool {
     let path = home(root, major);
@@ -28,10 +33,15 @@ pub fn download(root: &Path, major: u64, progress: impl Fn(String)) -> Result<()
     let target = home(root, major);
     ensure!(!target.try_exists()?, "该 JDK 目录已存在");
     let agent = client();
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "x64",
+        "aarch64" => "aarch64",
+        other => anyhow::bail!("暂不支持 {other} 的 JDK 下载"),
+    };
     let index = manifest(
         &agent,
         &format!(
-            "https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture=x64&image_type=jdk&os=linux"
+            "https://api.adoptium.net/v3/assets/latest/{major}/hotspot?architecture={arch}&image_type=jdk&os=linux"
         ),
     )?;
     let package = &index[0]["binary"]["package"];

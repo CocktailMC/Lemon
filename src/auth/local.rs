@@ -100,7 +100,82 @@ fn lookup_with(mut fetch: impl FnMut(&str) -> Option<String>) -> Result<Region> 
         .context(LOOKUP_FAILED)
 }
 
+// A VPN may synthesize DNS answers. Resolve on the selected link as well
+// as binding HTTPS to it. Never substitute an unbound request on failure.
+fn direct(url: &str, interface: &str) -> Option<String> {
+    use std::process::Command;
+    let host = url.strip_prefix("https://")?.split_once('/')?.0;
+    let dns = Command::new("/usr/bin/timeout")
+        .args([
+            "4",
+            "/usr/bin/resolvectl",
+            "query",
+            "-4",
+            "-i",
+            interface,
+            "--legend=no",
+            host,
+        ])
+        .env("LC_ALL", "C")
+        .output()
+        .ok()?;
+    if !dns.status.success() {
+        return None;
+    }
+    let ip = std::str::from_utf8(&dns.stdout)
+        .ok()?
+        .split_ascii_whitespace()
+        .find_map(|s| s.parse::<std::net::Ipv4Addr>().ok())?;
+    let response = Command::new("/usr/bin/curl")
+        .args([
+            "-q",
+            "-4fsS",
+            "--noproxy",
+            "*",
+            "--max-time",
+            "6",
+            "--max-filesize",
+            "4096",
+            "--interface",
+            &format!("if!{interface}"),
+            "--resolve",
+            &format!("{host}:443:{ip}"),
+            "-H",
+            "Cache-Control: no-cache",
+            "--write-out",
+            "%{http_code}",
+            url,
+        ])
+        .output()
+        .ok()?;
+    if !response.status.success() {
+        return None;
+    }
+    Some(
+        std::str::from_utf8(&response.stdout)
+            .ok()?
+            .strip_suffix("200")?
+            .to_owned(),
+    )
+}
+
 fn lookup() -> Result<Region> {
+    if let Some(home) = std::env::var_os("HOME") {
+        let path = std::path::PathBuf::from(home).join(".lemon/local-interface");
+        if path.try_exists()? {
+            let link = std::fs::read_to_string(path)?;
+            let link = link.trim();
+            ensure!(
+                (1..=15).contains(&link.len())
+                    && link
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
+                "无效的网络接口名称"
+            );
+            return lookup_with(|url| direct(url, link))
+                .with_context(|| format!("无法使用 {link} 检测出口地区，请检查网卡和 DNS"));
+        }
+    }
     let agent = super::client();
     lookup_with(|url| {
         let mut response = agent

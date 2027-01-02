@@ -273,7 +273,9 @@ impl Screen {
             "C16",
             K,
         );
-        if h.loading {
+        if !cfg!(target_arch = "x86_64") {
+            self.main_action("仅适用于 Linux x86_64", "");
+        } else if h.loading {
             self.main_action("正在读取…", "");
         } else if !info.launcher.is_empty() {
             self.action_box(
@@ -490,7 +492,13 @@ impl Screen {
             }
             Tab::Java => {
                 self.text(56, 266, "Eclipse Temurin", "H22", K);
-                self.text(273, 265, "Linux   /   x86_64   /   HotSpot", "M15", G);
+                self.text(
+                    273,
+                    265,
+                    &format!("Linux   /   {}   /   HotSpot", std::env::consts::ARCH),
+                    "M15",
+                    G,
+                );
                 if let Some(p) = current {
                     self.instance_choice(p, 1103)
                 }

@@ -135,7 +135,9 @@ fn classpath(root: &Path, id: &str, data: &Value) -> Result<String> {
         if !allowed(lib)? {
             continue;
         }
-        let path = match lib["downloads"]["artifact"]["path"].as_str() {
+        let native = crate::install::native::artifact(lib, std::env::consts::ARCH)?;
+        let artifact = native.as_ref().unwrap_or(&lib["downloads"]["artifact"]);
+        let path = match artifact["path"].as_str() {
             Some(p) => p.to_owned(),
             None if lib.get("natives").is_some() => continue,
             None => maven_path(lib["name"].as_str().context("缺少库名称")?)?,
@@ -168,6 +170,9 @@ pub(crate) fn java_path(root: &Path, data: &Value, override_java: Option<&Path>)
             crate::install::jdk::matching(root, data["javaVersion"]["majorVersion"].as_u64()?)
         })
         .or_else(|| {
+            if cfg!(target_arch = "aarch64") {
+                return None;
+            }
             let c = component?;
             let bin = root
                 .join("runtime")

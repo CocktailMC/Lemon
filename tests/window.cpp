@@ -208,10 +208,16 @@ int main() {
     expect("reset geometry",normal);
     XResizeWindow(display,app,640,400);
     XFlush(display);
-    expect("minimum size",[]{auto a=bounds();return a.w==640 && a.h==400;});
+    expect("compact window",[]{auto a=bounds();return a.w==640 && a.h==400;});
     click(467,19);
-    expect("account page at minimum size",[]{return pixel(38,170)==0xffe41e;});
-    click(620,19);
+    expect("account page at 640x400",[]{return pixel(38,170)==0xffe41e;});
+    XResizeWindow(display,app,618,820);
+    XFlush(display);
+    expect("portrait layout",[]{auto a=bounds();return a.w==618 && a.h==820 && pixel(37,381)==0xffe41e;});
+    XResizeWindow(display,app,540,338);
+    XFlush(display);
+    expect("minimum size",[]{auto a=bounds();return a.w==540 && a.h==338 && pixel(32,144)==0xffe41e;});
+    click(520,16);
     expect("close with account page open",[]{return !findApp(root);});
     XCloseDisplay(display);
 }
