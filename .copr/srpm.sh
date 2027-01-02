@@ -21,8 +21,10 @@ tar --exclude=.git -cf - Cargo.toml Cargo.lock build.rs CMakeLists.txt *.hpp tea
     cargo vendor --locked --versioned-dirs crates > .cargo/config.toml
     test -s .cargo/config.toml
     cargo metadata --frozen --format-version 1 >/dev/null
-    curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
-        https://zlib.net/fossils/zlib-1.4.tar.gz -o zlib.tar.gz
+    for url in https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz \
+               https://zlib.net/fossils/zlib-1.4.tar.gz; do
+        curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --max-time 120 "$url" -o zlib.tar.gz && break
+    done
     echo '02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584  zlib.tar.gz' | sha256sum -c -
     mkdir zlib
     tar -xzf zlib.tar.gz -C zlib --strip-components=1

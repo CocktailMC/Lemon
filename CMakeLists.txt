@@ -30,7 +30,9 @@ set(ZLIB_BUILD_TESTING OFF)
 set(ZLIB_BUILD_STATIC OFF)
 set(ZLIB_INSTALL OFF)
 FetchContent_Declare(installer_zlib
-    URL https://zlib.net/zlib-1.4.tar.gz https://zlib.net/fossils/zlib-1.4.tar.gz
+    URL https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
+        https://zlib.net/zlib-1.4.tar.gz
+        https://zlib.net/fossils/zlib-1.4.tar.gz
     URL_HASH SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584)
 FetchContent_MakeAvailable(installer_zlib)
 set_target_properties(zlib PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/installer")
