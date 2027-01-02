@@ -42,6 +42,10 @@ cp SDL_ttf/LICENSE.txt SDL_ttf-LICENSE
 
 %build
 features=static-ui
+%if 0%{?rhel} == 9
+# GCC 11 lacks constexpr std::string required by Vulkan-Hpp string helpers.
+export CXXFLAGS="$CXXFLAGS -DVULKAN_HPP_NO_TO_STRING"
+%endif
 %if 0%{?rhel} >= 9
 bash el-sdl.sh "$PWD/private" %{?_smp_build_ncpus}%{!?_smp_build_ncpus:4}
 export CMAKE_PREFIX_PATH="$PWD/private"
