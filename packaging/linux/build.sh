@@ -20,7 +20,9 @@ cmake -S . -B "$TESSEL_LIB_DIR" -G Ninja -DCMAKE_PREFIX_PATH=/opt/sdl \
     -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF \
     -DCMAKE_BUILD_WITH_INSTALL_RPATH=ON '-DCMAKE_INSTALL_RPATH=$ORIGIN'
 cmake --build "$TESSEL_LIB_DIR" --target lemon_ui lemon_native --parallel 4
-cargo build --release --locked -j 4
+# GNU ld on aarch64 resolves the indirect SDL dependencies at link time.
+# Keep this builder path out of the executable's runtime search path.
+cargo rustc --release --locked -j 4 --bin lemon -- -C link-arg=-Wl,-rpath-link,/opt/sdl/lib
 
 # All four installer formats and the dynamic archive share this payload.
 id=io.github.CocktailMC.Lemon
