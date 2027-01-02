@@ -82,14 +82,16 @@ RPM、DEB 和 Snap 安装后可从应用菜单或用 `cocktail-lemon` 打开。A
 
 ## Fedora COPR
 
-目标仓库为 [tequla/Lemon](https://copr.fedorainfracloud.org/coprs/tequla/Lemon/)。对应 Fedora 版本和架构的构建成功后，可用以下命令安装或更新。
+[tequla/Lemon](https://copr.fedorainfracloud.org/coprs/tequla/Lemon/) 为 Fedora 44 和 45 的 aarch64、x86_64 提供 `cocktail-lemon`。首次安装时执行以下命令，后续更新可随系统升级一起安装。
 
 ```bash
 sudo dnf copr enable tequla/Lemon
 sudo dnf install cocktail-lemon
 ```
 
-[Fedora COPR 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/copr.yml)在推送到 `main` 或手动触发时运行。产物为 `cocktail-lemon-srpm`。维护者在仓库 Actions Secrets 设置 `COPR_CONFIG`（COPR API 页面提供的完整配置）后，主分支会向已创建的 `tequla/Lemon` 提交源码包并等待构建。未设置凭据时仅生成源码包。也可在 COPR 选择 SCM 的 Make srpm 方式，通过 `.copr/Makefile` 构建，避免同时启用两种提交方式。
+推送到 `main` 时，GitHub 通过 Webhook 通知 COPR。COPR 从 Git 拉取源码，执行 `.copr/Makefile` 的 `srpm` 目标，再分别构建各架构的二进制包。可在 [COPR 构建记录](https://copr.fedorainfracloud.org/coprs/tequla/Lemon/builds/) 查看每个目标的状态和日志。
+
+[GitHub Actions 源码包工作流](https://github.com/CocktailMC/Lemon/actions/workflows/copr.yml) 在推送到 `main` 或手动触发时独立校验并保存 `cocktail-lemon-srpm`，无需在 GitHub 存储 COPR API 密钥。手动运行该工作流仅生成源码包，需要重新发布时请在 COPR 的 Packages 页面选择 Rebuild。
 
 本地执行 `bash .copr/srpm.sh` 生成 `dist/copr/*.src.rpm`。源码包包含锁定的 Rust 依赖、Tessel 和校验过的 zlib。二进制构建使用系统 SDL3 和 SDL3_ttf，支持在无网络的 Fedora 构建环境中执行 `rpmbuild --rebuild`。Release 包含提交时间与短哈希，同一版本的后续构建可由 DNF 更新。
 
