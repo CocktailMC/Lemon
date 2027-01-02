@@ -25,7 +25,7 @@ pub(super) struct Training {
     heap: String,
 }
 
-fn java_binary(program: &Path) -> Option<PathBuf> {
+pub(super) fn java_binary(program: &Path) -> Option<PathBuf> {
     if program.is_absolute() {
         return program.canonicalize().ok();
     }
@@ -40,7 +40,7 @@ fn java_binary(program: &Path) -> Option<PathBuf> {
         .ok()
 }
 
-fn stamp(path: &Path) -> Result<String> {
+pub(super) fn stamp(path: &Path) -> Result<String> {
     let m = path.metadata()?;
     ensure!(m.is_file(), "非普通文件");
     Ok(format!(
@@ -55,7 +55,12 @@ fn stamp(path: &Path) -> Result<String> {
     ))
 }
 
-fn fingerprint(launch: &Launch<'_>, java: &Path, cp: &str, jvm: &[String]) -> Result<String> {
+pub(super) fn fingerprint(
+    launch: &Launch<'_>,
+    java: &Path,
+    cp: &str,
+    jvm: &[String],
+) -> Result<String> {
     let home = java
         .parent()
         .and_then(Path::parent)
@@ -71,10 +76,16 @@ fn fingerprint(launch: &Launch<'_>, java: &Path, cp: &str, jvm: &[String]) -> Re
     hash.update(format!(
         "v1|{}|{:?}|{:?}|{}",
         launch.version,
-        launch.tuning,
+        (
+            launch.tuning.initial_heap,
+            launch.tuning.g1,
+            launch.tuning.dedup,
+            launch.tuning.parallel_refs
+        ),
         jvm,
         launch.memory.mib()
     ));
+    hash.update(serde_json::to_vec(launch.options)?);
     let mut file = |p: &Path| -> Result<()> {
         hash.update(p.as_os_str().as_encoded_bytes());
         hash.update([0]);
@@ -138,26 +149,7 @@ impl Snapshot {
         );
         let java = java_binary(cmd.get_program().as_ref()).context("找不到 Java")?;
         let key = fingerprint(launch, &java, cp, jvm)?;
-        let slot = Sha256::digest(launch.dir.as_os_str().as_encoded_bytes());
-        let base = launch.root.join(".lemon-snapshots");
-        let cache = base.join(format!("{slot:x}"));
-        for dir in [&base, &cache] {
-            if !dir.try_exists()? {
-                fs::DirBuilder::new().mode(0o700).create(dir)?
-            }
-            let meta = dir.symlink_metadata()?;
-            ensure!(
-                meta.is_dir() && meta.mode() & 0o077 == 0,
-                "快照目录权限不安全"
-            );
-        }
-        let cache = cache.canonicalize()?;
-        ensure!(
-            cache.to_str().is_some_and(|s| !s.contains(':')),
-            "快照路径不兼容"
-        );
-        let lock = File::open(&cache)?;
-        lock.try_lock()?;
+        let (cache, lock) = private_cache(launch, ".lemon-snapshots")?;
         let archive = cache.join("classes.jsa");
         let marker = cache.join("stamp");
         if archive
@@ -271,4 +263,28 @@ impl Training {
         fs::rename(marker, self.cache.join("stamp"))?;
         Ok(())
     }
+}
+
+pub(super) fn private_cache(launch: &Launch<'_>, folder: &str) -> Result<(PathBuf, File)> {
+    let slot = Sha256::digest(launch.dir.as_os_str().as_encoded_bytes());
+    let base = launch.root.join(folder);
+    let cache = base.join(format!("{slot:x}"));
+    for dir in [&base, &cache] {
+        if !dir.try_exists()? {
+            fs::DirBuilder::new().mode(0o700).create(dir)?
+        }
+        let meta = dir.symlink_metadata()?;
+        ensure!(
+            meta.is_dir() && meta.mode() & 0o077 == 0,
+            "快照目录权限不安全"
+        );
+    }
+    let cache = cache.canonicalize()?;
+    ensure!(
+        cache.to_str().is_some_and(|s| !s.contains(':')),
+        "快照路径不兼容"
+    );
+    let lock = File::open(&cache)?;
+    lock.try_lock()?;
+    Ok((cache, lock))
 }

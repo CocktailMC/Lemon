@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::options::{FIELDS, GROUPS};
 use crate::{
     profiles::toggle_resource,
     resources::{self, CATEGORIES, CONDITIONS, DIRS},
@@ -89,6 +90,66 @@ impl App {
                 }
             }
             "section" => self.view.section = index()?,
+            "config-tab" => {
+                self.config_advanced = arg == "1";
+            }
+            "inherit-all" => self.draft.inherit_all(),
+            "inherit" => self.draft.inherit_key(arg)?,
+            "advanced" => {
+                let group = index()?;
+                ensure!(group < GROUPS.len(), "无效分组");
+                if self.subpage == "config" {
+                    self.config_group = group;
+                } else {
+                    self.view.advanced = group;
+                }
+            }
+            "option" => {
+                let row = index()?;
+                let spec = FIELDS.get(row).context("无效选项")?;
+                let local = self.subpage == "config";
+                let effective;
+                let opts = if local {
+                    effective = self.draft.effective(&self.state.global);
+                    &effective.options
+                } else {
+                    &self.state.global.options
+                };
+                if spec.toggle {
+                    let value = if opts.has(spec.key) { "" } else { "1" };
+                    if local {
+                        self.draft.change_option(spec.key, value)?;
+                    } else {
+                        self.state.global.options.set(spec.key, value)?;
+                    }
+                } else {
+                    self.option_value = opts.get(spec.key).unwrap_or_default().to_string();
+                    self.show(if local { "local-option" } else { "option-edit" });
+                    self.tab = row;
+                    self.select_all = true;
+                }
+            }
+            "option-save" | "option-clear" => {
+                let spec = FIELDS.get(self.tab).context("无效选项")?;
+                let value = if key == "option-clear" {
+                    ""
+                } else {
+                    &self.option_value
+                };
+                if self.subpage == "local-option" {
+                    if key == "option-clear" {
+                        self.draft.inherit_key(spec.key)?;
+                    } else {
+                        self.draft.change_option(spec.key, value)?;
+                    }
+                    self.show("config");
+                } else {
+                    ensure!(self.subpage == "option-edit", "请先选择设置项");
+                    self.state.global.options.set(spec.key, value)?;
+                    self.show("");
+                }
+                self.option_value.clear();
+            }
             "category" => {
                 b.category = index()?;
                 b.reset();
@@ -173,36 +234,76 @@ impl App {
             }
             "size" => {
                 let p = &mut self.state.profiles[i];
+                p.override_size();
                 p.resolution = SIZES[index()?].into();
                 p.windowed = p.resolution.clone();
                 self.show("");
             }
             "fullscreen" => {
                 let p = &mut self.state.profiles[i];
+                let original = p.effective(&self.state.global).options.has("original");
+                p.change_option("original", "")?;
+                if original && p.resolution == "全屏" {
+                    return Ok(());
+                }
                 if p.resolution == "全屏" {
                     p.resolution = p.windowed.clone()
                 } else {
                     p.windowed = std::mem::replace(&mut p.resolution, "全屏".into());
                 }
             }
+            "crac-install" => {
+                let root = self.root.clone();
+                let major = self.state.profiles[i]
+                    .java(&root)
+                    .context("无法识别 Java 版本")?;
+                if self
+                    .queue
+                    .rows
+                    .iter()
+                    .any(|t| t.active() && t.work == Work::Crac(major))
+                {
+                    self.queue.open();
+                } else {
+                    self.queue.submit(
+                        format!("安装 Zulu CRaC JDK {major}"),
+                        Work::Crac(major),
+                        move |r| {
+                            install::jdk::crac_download(&root, major, |s| r.progress(s))?;
+                            Ok(Effect::Crac)
+                        },
+                    );
+                }
+            }
+            "tune" if !matches!(arg, "crac" | "preheat" | "trace") => {
+                if self.subpage == "config" {
+                    let on = self.draft.effective(&self.state.global).tuning.get(arg);
+                    self.draft.change_flag(arg, !on);
+                } else {
+                    let t = &mut self.state.global.tuning;
+                    t.change(arg, !t.get(arg));
+                }
+            }
             "tune" => {
                 let t = &mut self.state.profiles[i].tuning;
                 match arg {
-                    "heap" => t.initial_heap = !t.initial_heap,
-                    "g1" => {
-                        t.g1 = !t.g1;
-                        if !t.g1 {
-                            t.dedup = false
+                    "crac" => {
+                        t.crac = !t.crac;
+                        t.preheat &= t.crac;
+                        if t.crac {
+                            t.snapshot = false
                         }
                     }
-                    "dedup" => {
-                        t.dedup = !t.dedup;
-                        t.g1 |= t.dedup
+                    "preheat" => {
+                        t.preheat = !t.preheat;
+                        if t.preheat {
+                            self.preheated = false;
+                            t.crac = true;
+                            t.snapshot = false;
+                        }
                     }
-                    "refs" => t.parallel_refs = !t.parallel_refs,
-                    "log" => t.backup_log = !t.backup_log,
-                    "snapshot" => t.snapshot = !t.snapshot,
-                    "check" => t.check_mods = !t.check_mods,
+                    "trace" => t.crac_trace = !t.crac_trace,
+
                     _ => anyhow::bail!("未知选项"),
                 }
             }
@@ -224,8 +325,12 @@ impl App {
                 self.show("");
             }
             "resetNow" => {
-                if self.view.section == 3 {
-                    self.state.profiles[i].tuning = Default::default();
+                if self.view.section == 4 {
+                    self.state.profiles[i].tuning.crac = false;
+                    self.state.profiles[i].tuning.crac_trace = false;
+                    self.state.profiles[i].tuning.preheat = false;
+                } else if self.view.section == 3 {
+                    self.state.global = Default::default();
                 } else if self.view.section == 1 {
                     self.state.default_sort = 0;
                     self.state.default_grid = false;
@@ -235,6 +340,8 @@ impl App {
                     self.view.library = Library::default();
                 } else {
                     let p = &mut self.state.profiles[i];
+                    p.override_size();
+                    p.change_option("auto", "")?;
                     p.memory = Memory::preset(p.id);
                     p.resolution = SIZES[2].into();
                     p.windowed = p.resolution.clone();
@@ -257,6 +364,7 @@ impl App {
 
     pub(super) fn studio_panel(&mut self) -> Result<Option<Panel>> {
         let title = match self.subpage.as_str() {
+            "local-option" | "option-edit" => FIELDS[self.tab].label,
             "choose" => "切换实例",
             "chooseSize" => "窗口大小",
             "conditions" => "筛选状态",
@@ -280,6 +388,63 @@ impl App {
                 .context("未选择实例")
         };
         match self.subpage.as_str() {
+            "local-option" | "option-edit" => {
+                let spec = &FIELDS[self.tab];
+                panel.add(Rect(24., 90., 488., 54.), spec.hint, Kind::Label, "");
+                panel.add(
+                    Rect(24., 150., 488., 48.),
+                    &self.option_value,
+                    Kind::Field,
+                    "field",
+                );
+                let cpu_help;
+                let help = match spec.key {
+                    "cpu" => {
+                        use crate::game::affinity::{available, format_list, resolve};
+                        let preview = if self.option_value.trim().is_empty() {
+                            "不限".into()
+                        } else {
+                            resolve(self.option_value.trim())
+                                .map(format_list)
+                                .unwrap_or_else(|_| "编号无效".into())
+                        };
+                        cpu_help = format!(
+                            "可用编号 {}    /    实际绑定 {}\n输入 2 只用逻辑 CPU 2，core:2 使用它所在核心的可用线程。也可输入 0,2-3。单线程可能降低帧率。",
+                            available()
+                                .map(format_list)
+                                .unwrap_or_else(|_| "未知".into()),
+                            preview
+                        );
+                        cpu_help.as_str()
+                    }
+                    "before" | "after" | "wrapper" => {
+                        "仅运行你信任的程序。用空格分隔参数，路径含空格时请加引号。不会自动调用 Shell。"
+                    }
+                    "server" | "world" | "realm" => {
+                        "保存此目标会清除另外两种直达目标，并暂停主菜单预热。"
+                    }
+                    "env" | "jvm" | "java" | "nice" => {
+                        "配置此项后将使用常规启动，暂停快照与后台预热。仅使用可信配置。"
+                    }
+                    "game" => "不能覆盖账户及游戏目录。配置此项后暂停主菜单预热。",
+                    _ => "清空后保存可停用此项。",
+                };
+                panel.add(Rect(24., 213., 488., 80.), help, Kind::Note, "");
+                panel.button(
+                    24.,
+                    316.,
+                    145.,
+                    if self.subpage == "local-option" {
+                        "跟随全局"
+                    } else {
+                        "恢复默认"
+                    },
+                    "option-clear",
+                    false,
+                );
+                panel.button(182., 316., 145., "取消", "close", false);
+                panel.button(340., 316., 172., "保存", "option-save", true);
+            }
             "choose" => {
                 self.page = self
                     .page
@@ -400,8 +565,10 @@ impl App {
                 }
             }
             "resetSettings" => {
-                let msg = if self.view.section == 3 {
-                    "恢复当前实例的高级启动选项，保留内存、窗口与其他设置。".into()
+                let msg = if self.view.section == 4 {
+                    "关闭当前实例的 CRaC、主菜单预热和时序诊断，保留已下载的 JDK 和检查点。".into()
+                } else if self.view.section == 3 {
+                    "重置五组全局高级启动设置。各实例单独覆盖的选项和实验功能保持不变。".into()
                 } else if self.view.section == 0 {
                     let p = current()?;
                     format!(

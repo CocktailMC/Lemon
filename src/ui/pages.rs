@@ -25,6 +25,8 @@ impl App {
             "" => (
                 0,
                 match self.view.route {
+                    // Native Slide uses 100..200 and 200..300 for horizontal panes.
+                    Page::Settings if self.view.section == 3 => 100 + self.view.advanced as i32,
                     Page::Settings => self.view.section as i32,
                     Page::Resources => match self.view.hub.tab {
                         Tab::Local => 0,
@@ -42,6 +44,15 @@ impl App {
                     _ => 0,
                 },
             ),
+            "config" => (
+                1,
+                if self.config_advanced {
+                    201 + self.config_group as i32
+                } else {
+                    200
+                },
+            ),
+            "local-option" => (2, 0),
             "versions" if self.editor == "edit" => (3, 0),
             "versions" | "authorizing" | "identity" | "install-mod" | "remove" | "edit" => (2, 0),
             "files" | "add-resource" | "licences" => (1, self.tab as i32),
@@ -450,7 +461,8 @@ impl Screen {
     }
 
     fn launch_page(&mut self, app: &App) {
-        let p = &app.draft;
+        let effective = app.draft.effective(&app.state.global);
+        let p = &effective;
         self.back_link("返回启动台");
         self.heading("启动参数", "Launch");
         self.icon("cube", 73, 460, 27, K, "none");
@@ -464,11 +476,50 @@ impl Screen {
         );
         self.line(56, 554, 353, 554, L, 1.);
         self.text(56, 604, "此处的更改只用于当前实例。", "C17", G);
-        self.text(56, 640, "更换目录不会移动已有存档。", "C17", G);
-        self.text(426, 164, "实例配置", "B26", K);
+        self.text(
+            56,
+            640,
+            if app.config_advanced {
+                "未覆盖的设置跟随全局。"
+            } else {
+                "更换目录不会移动已有存档。"
+            },
+            "C17",
+            G,
+        );
+        for (index, label) in ["实例配置", "高级启动"].iter().enumerate() {
+            let x = 426 + index as i32 * 180;
+            let on = app.config_advanced == (index == 1);
+            self.label(
+                x + 80,
+                164,
+                label,
+                if on { "B23" } else { "C21" },
+                if on { K } else { G },
+                "middle",
+            );
+            if on {
+                self.fill(x, 193, 160, 7, Y);
+            }
+            self.hit(x, 120, 160, 81, &format!("config-tab:{index}"));
+        }
         self.page_button([970, 127, 158, 55], "取消", "close", false);
         self.page_button([1142, 127, 242, 55], "保存更改", "save", true);
         self.line(426, 205, 1384, 205, K, 1.4);
+        if app.config_advanced {
+            self.advanced_panel(p.tuning, &p.options, app.config_group, Some(&app.draft));
+            self.footer(
+                if !p.options.can_restore() {
+                    "当前参数会暂停快照和预热。点击行内重置图标可跟随全局。"
+                } else if p.tuning.preheat && !p.options.can_warm() {
+                    "直达目标、附加游戏参数或启动前后命令会暂停预热。"
+                } else {
+                    "带重置图标的设置已覆盖全局值。点击图标恢复继承，保存更改后生效。"
+                },
+                "info",
+            );
+            return;
+        }
         self.text(426, 273, "游戏版本", "B19", K);
         self.end(1330, 273, &shorten(&p.version, 48), "M18", K);
         self.icon("right", 1360, 266, 20, K, "none");
@@ -478,7 +529,7 @@ impl Screen {
         self.end(
             1330,
             392,
-            &p.resolution,
+            &p.window_label(),
             if p.resolution == "全屏" {
                 "C18"
             } else {

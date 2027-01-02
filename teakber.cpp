@@ -128,7 +128,14 @@ struct Slide {
     MemoryDial oldDial;
     Tween progress;
     int direction=0;
-    bool vertical=false;
+    bool vertical=false, horizontal=false;
+    int paneTop=top;
+    // Section ranges mirror App::scene. Keep the tab bar and sidebar still.
+    static int tabSet(int section) {
+        if (section>=200 && section<300) return 2;
+        if (section>=100 && section<200) return 1;
+        return 0;
+    }
 
     bool active(Uint64 now) const { return previous && progress.active(now); }
     void clear() {
@@ -142,25 +149,31 @@ struct Slide {
         else if(view.section!=before.section) dir=view.section>before.section?1:-1;
         if(view.reduceMotion || view.dark!=before.dark){ clear(); return; }
         if(dir && old.body) {
-            bool up=before.settings && view.settings;
-            float start=active(now) && direction==-dir && !vertical && !up ? 1.f-progress.value(now) : 0;
+            const bool across=tabSet(view.section) && tabSet(view.section)==tabSet(before.section)
+                && before.depth==view.depth && before.indicator.x==view.indicator.x;
+            const bool up=before.settings && view.settings && !across;
+            const int y=across ? (view.section==200 || before.section==200 ? 206 : 332) : top;
+            float start=active(now) && direction==-dir && !vertical && !up &&
+                horizontal==across && paneTop==y ? 1.f-progress.value(now) : 0;
             clear();
             direction=dir;
             vertical=up;
+            horizontal=across;
+            paneTop=y;
             memory=before.memory;
             oldDial.update(memory,memory.value,false,true,now);
-            previous=up ? crop(old.body,edge,top-headerHeight,1440-edge,span) : old.body;
+            previous=(up||across) ? crop(old.body,edge,y-headerHeight,1440-edge,bottom-y) : old.body;
             // Include the first few ms spent preparing the view. Even on a cache
             // hit the first presented frame should already show some motion.
             Uint64 elapsed=std::clamp<Uint64>(now-requested,2,10);
             progress={start,1.f,now-std::min(elapsed,now),
-                      Uint64(std::max(80.f,(up?290.f:310.f)*(1.f-start)))};
+                      Uint64(std::max(80.f,(across?245.f:up?290.f:310.f)*(1.f-start)))};
         }
-        if(vertical && active(now)) {
-            pane=crop(next.body,edge,top-headerHeight,1440-edge,span);
-            upper=crop(next.body,0,0,1440,top-headerHeight);
+        if((vertical || horizontal) && active(now)) {
+            pane=crop(next.body,edge,paneTop-headerHeight,1440-edge,bottom-paneTop);
+            upper=crop(next.body,0,0,1440,paneTop-headerHeight);
             lower=crop(next.body,0,bottom-headerHeight,1440,900-bottom);
-            sidebar=crop(next.body,0,top-headerHeight,edge,span);
+            sidebar=crop(next.body,0,paneTop-headerHeight,edge,bottom-paneTop);
         }
     }
 };
@@ -189,7 +202,22 @@ void paint(Frame f, const View& v, const Layout& layout,
     auto drum=[&](MemoryDial& d,const MemoryView& mem,float dx,float dy){
         d.draw(f,mem,{hero.x+dx*scale,hero.y+dy*scale,hero.w,hero.h},scale,opacity,v.dark);
     };
-    if(moving && slide.vertical) {
+    if(moving && slide.horizontal) {
+        constexpr int span=1440-Slide::edge;
+        const float dx=-slide.direction*std::round(t*span);
+        const float next=dx+slide.direction*span;
+        draw(slide.previous,Slide::edge+dx,slide.paneTop);
+        draw(slide.pane,Slide::edge+next,slide.paneTop);
+        drum(slide.oldDial,slide.memory,dx,0);
+        drum(dial,v.memory,next,0);
+        draw(slide.upper,0,headerHeight);
+        draw(slide.sidebar,0,slide.paneTop);
+        draw(slide.lower,0,Slide::bottom);
+        if(hero.x>0) {
+            f.fill({0,0,hero.x,height},bg);
+            f.fill({hero.x+hero.w,0,hero.x,height},bg);
+        }
+    }else if(moving && slide.vertical) {
         float dy=std::round(-t*Slide::span);
         draw(slide.previous,Slide::edge,Slide::top+dy);
         draw(slide.pane,Slide::edge,Slide::bottom+dy);
@@ -252,6 +280,7 @@ void loop(SDL_Window* window, ct_frame* raw, void* data) {
     if (SDL_GetMouseFocus() == window) SDL_GetMouseState(&mx, &my);
     float touchX=0, touchY=0;
     bool swiping=false;
+    Uint64 lastHorizontalWheel=0;
     int pressed=-1, hovered=-1, click=-1;
     bool refresh=true, redraw=true;
     bool dragging=false, rulerFocus=false;
@@ -383,7 +412,15 @@ void loop(SDL_Window* window, ct_frame* raw, void* data) {
                 if (event.drop.data) key=std::string("drop:")+event.drop.data;
                 break;
             case SDL_EVENT_MOUSE_WHEEL: {
-                if (dragging || !event.wheel.y) break;
+                if (dragging) break;
+                if (Slide::tabSet(view.section) && std::abs(event.wheel.x)>std::abs(event.wheel.y)) {
+                    const auto stamp=SDL_GetTicks();
+                    if (!lastHorizontalWheel || stamp-lastHorizontalWheel>180)
+                        key=event.wheel.x>0?"right":"left";
+                    lastHorizontalWheel=stamp;
+                    break;
+                }
+                if (!event.wheel.y) break;
                 int target=geometry.hit(view,mx,my);
                 if (target>=0 && view.controls[target].kind==Kind::Ruler)
                     key=event.wheel.y>0 ? "plus" : "minus";

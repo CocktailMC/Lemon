@@ -22,6 +22,7 @@ pub(super) enum Work {
     Version(u32),
     Instance(String, usize, String),
     Runtime(u64),
+    Crac(u64),
     Resource(u32, PathBuf),
     Horizon,
 }
@@ -56,6 +57,7 @@ pub(super) enum Effect {
     Created(Box<Profile>),
     Pack(Box<install::modrinth::pack::Prepared>),
     Java,
+    Crac,
     Resource(PathBuf, usize, String),
     Horizon(install::horizon::Status),
 }
@@ -335,6 +337,8 @@ impl App {
             let work = task.work.clone();
             match event {
                 Event::Progress(s) => {
+                    self.artwork_dirty |=
+                        self.warm.as_ref().is_some_and(|(ticket, _)| *ticket == id);
                     if self.account.ticket == Some(id) {
                         self.account.stage.clone_from(&s);
                         self.artwork_dirty |= !self.queue.visible && self.subpage == "authorizing";
@@ -495,6 +499,7 @@ impl App {
                 self.state = next;
                 label
             }
+            Effect::Crac => "已安装 Zulu CRaC JDK，可在实验功能中启用".into(),
             Effect::Java => "已安装，可在 Java / JDK 中选择".into(),
             Effect::Horizon(info) => {
                 let tag = info.game.clone().unwrap_or_default();

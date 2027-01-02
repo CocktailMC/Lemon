@@ -35,6 +35,47 @@ pub struct Tuning {
     pub backup_log: bool,
     pub check_mods: bool,
     pub snapshot: bool,
+    pub crac: bool,
+    pub crac_trace: bool,
+    pub preheat: bool,
+}
+
+#[derive(Serialize, Deserialize, Default, Debug, Clone, PartialEq)]
+#[serde(default)]
+pub struct Global {
+    pub tuning: Tuning,
+    pub options: crate::game::options::Options,
+}
+
+const COMMON: [&str; 7] = ["heap", "g1", "dedup", "refs", "log", "check", "snapshot"];
+impl Tuning {
+    fn flag(&mut self, key: &str) -> &mut bool {
+        match key {
+            "heap" => &mut self.initial_heap,
+            "g1" => &mut self.g1,
+            "dedup" => &mut self.dedup,
+            "refs" => &mut self.parallel_refs,
+            "log" => &mut self.backup_log,
+            "check" => &mut self.check_mods,
+            "snapshot" => &mut self.snapshot,
+            _ => unreachable!("not a common setting"),
+        }
+    }
+    pub fn get(mut self, key: &str) -> bool {
+        *self.flag(key)
+    }
+    pub fn change(&mut self, key: &str, value: bool) {
+        *self.flag(key) = value;
+        match key {
+            "g1" if !value => self.dedup = false,
+            "dedup" if value => self.g1 = true,
+            "snapshot" if value => {
+                self.crac = false;
+                self.preheat = false;
+            }
+            _ => (),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -49,6 +90,10 @@ pub struct Profile {
     pub memory: Memory,
     #[serde(default)]
     pub tuning: Tuning,
+    #[serde(default)]
+    pub options: crate::game::options::Options,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub(crate) disabled: std::collections::BTreeSet<String>,
     pub isolated: bool,
     // Some launchers keep saves alongside the version metadata.
     #[serde(default)]
@@ -74,6 +119,8 @@ impl Profile {
             jdk: None,
             memory: Memory::preset(0),
             tuning: Default::default(),
+            options: Default::default(),
+            disabled: Default::default(),
             isolated: true,
             version_dir: false,
             detected: None,
@@ -82,6 +129,97 @@ impl Profile {
             resolution: default_size(),
             windowed: default_size(),
         }
+    }
+    pub fn overrides(&self, key: &str) -> bool {
+        self.disabled.contains(key)
+            || if COMMON.contains(&key) {
+                self.tuning.get(key)
+            } else {
+                self.options.has(key)
+            }
+    }
+    pub fn effective(&self, global: &Global) -> Self {
+        let mut p = self.clone();
+        for key in COMMON {
+            if !self.overrides(key) {
+                *p.tuning.flag(key) = global.tuning.get(key);
+            }
+        }
+        if self.tuning.dedup && !self.disabled.contains("g1") {
+            p.tuning.g1 = true;
+        }
+        if !p.tuning.g1 {
+            p.tuning.dedup = false;
+        }
+        if p.tuning.crac {
+            p.tuning.snapshot = false;
+        }
+        p.options.inherit(&global.options, &self.disabled);
+        if (self.options.has("width") || self.options.has("height"))
+            && !self.options.has("original")
+        {
+            p.options.reset_original();
+        }
+        p
+    }
+    pub fn change_option(&mut self, key: &str, value: &str) -> Result<()> {
+        self.options.set(key, value)?;
+        self.disabled.remove(key);
+        if value.trim().is_empty() {
+            self.disabled.insert(key.to_owned());
+        }
+
+        Ok(())
+    }
+    pub fn change_flag(&mut self, key: &str, on: bool) {
+        self.tuning.change(key, on);
+        self.disabled.remove(key);
+        if !on {
+            self.disabled.insert(key.into());
+        }
+        if key == "dedup" && on {
+            self.disabled.remove("g1");
+        }
+        if key == "g1" && !on {
+            self.disabled.remove("dedup");
+        }
+    }
+    pub fn inherit_key(&mut self, key: &str) -> Result<()> {
+        self.disabled.remove(key);
+        if COMMON.contains(&key) {
+            *self.tuning.flag(key) = false;
+        } else {
+            self.options.set(key, "")?;
+        }
+        Ok(())
+    }
+    pub fn inherit_all(&mut self) {
+        self.disabled.clear();
+        self.options = Default::default();
+        for key in COMMON {
+            *self.tuning.flag(key) = false;
+        }
+    }
+    pub fn override_size(&mut self) {
+        self.options.reset_window();
+        self.disabled
+            .extend(["width", "height", "original"].map(String::from));
+    }
+    pub fn heap(&self) -> Memory {
+        self.options.heap(self.memory)
+    }
+    pub fn window_label(&self) -> String {
+        if self.options.has("original") {
+            return "游戏默认".into();
+        }
+        if let Some((w, h)) = self.resolution.split_once(" × ") {
+            return format!(
+                "{} × {}",
+                self.options.get("width").unwrap_or(w),
+                self.options.get("height").unwrap_or(h)
+            );
+        }
+        self.resolution.clone()
     }
     pub fn key(&self) -> String {
         IDS.get(self.id as usize - 1)
@@ -203,6 +341,7 @@ impl Profile {
         p.name = cfg["name"].as_str().context("缺少实例名称")?.trim().into();
         if let Some(v) = cfg.get("tuning") {
             p.tuning = serde_json::from_value(v.clone())?;
+            p.tuning.preheat = false; // Imported packs cannot opt into automatic execution.
         }
         p.memory = serde_json::from_value(cfg["ram"].clone()).context("无效内存配置")?;
         p.resolution = cfg["resolution"].as_str().context("缺少窗口大小")?.into();
@@ -227,6 +366,8 @@ fn yes() -> bool {
 }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Settings {
+    #[serde(default)]
+    pub global: Global,
     pub current: usize,
     #[serde(default)]
     pub setup_done: bool,
@@ -386,6 +527,7 @@ impl Settings {
             }
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 let mut state = Self {
+                    global: Default::default(),
                     current: 0,
                     setup_done: false,
                     player: None,
@@ -588,6 +730,46 @@ pub fn fixture(root: &Path) -> Result<Settings> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn global_and_local_launch_settings_survive_restart() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut state = fixture(tmp.path())?;
+        state.global.options.set("auto", "1")?;
+        state.global.options.set("width", "1024")?;
+        state.global.options.set("server", "example.org")?;
+        state.global.tuning.change("snapshot", true);
+        state.global.tuning.change("dedup", true);
+        state.profiles[0].tuning.backup_log = true;
+        let p = &mut state.profiles[0];
+        p.change_option("width", "1440")?;
+        p.change_option("auto", "")?;
+        p.change_option("world", "My World")?;
+        p.change_flag("g1", false);
+        p.tuning.crac = true;
+        state.save(tmp.path())?;
+        let mut state = Settings::load(tmp.path())?;
+        let g = &mut state.global;
+        let other = state.profiles[1].effective(g);
+        assert!(other.options.has("auto") && other.tuning.snapshot && other.tuning.dedup);
+        assert_eq!(other.options.get("width"), Some("1024"));
+        let p = &mut state.profiles[0];
+        let local = p.effective(g);
+        assert!(local.tuning.backup_log && !local.tuning.g1 && !local.tuning.dedup);
+        assert!(
+            !local.options.has("auto") && !local.tuning.snapshot && !local.options.has("server")
+        );
+        assert_eq!(local.options.get("world"), Some("My World"));
+        g.options.set("width", "1600")?;
+        assert_eq!(p.effective(g).options.get("width"), Some("1440"));
+        p.inherit_key("width")?;
+        assert_eq!(p.effective(g).options.get("width"), Some("1600"));
+        p.inherit_all();
+        let restored = p.effective(g);
+        assert!(restored.tuning.crac && restored.tuning.dedup && !restored.tuning.backup_log);
+        assert_eq!(restored.options, g.options);
+        Ok(())
+    }
+
     #[test]
     fn round_trip_and_reject_invalid_update() -> Result<()> {
         let tmp = tempfile::tempdir()?;

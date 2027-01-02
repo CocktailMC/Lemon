@@ -1,3 +1,6 @@
+pub(crate) mod affinity;
+pub(crate) mod crac;
+pub(crate) mod options;
 mod snapshot;
 use crate::profiles::{metadata, valid_id};
 use anyhow::{Context, Result, ensure};
@@ -195,6 +198,7 @@ pub struct Launch<'a> {
     pub identity: &'a crate::auth::Identity,
     pub memory: crate::memory::Memory,
     pub java: Option<&'a Path>,
+    pub options: &'a options::Options,
     pub tuning: crate::profiles::Tuning,
     pub resolution: Option<&'a str>,
 }
@@ -205,12 +209,51 @@ impl Launch<'_> {
         Ok(cmd)
     }
 
+    pub fn preheat(
+        &self,
+        warm: crac::Warm,
+        mut progress: impl FnMut(&str),
+    ) -> Result<std::process::ExitStatus> {
+        ensure!(self.options.can_warm(), "当前高级参数不支持预热");
+        let cmd = self.command()?;
+        let running = crac::start(self, &cmd, &mut progress, false, Some(warm))?;
+        progress("正在预热主菜单…");
+        running.wait(&mut progress)
+    }
+
     pub fn run(
         &self,
         started: impl FnOnce(),
         mut progress: impl FnMut(&str),
     ) -> Result<std::process::ExitStatus> {
-        let (mut cmd, snapshot) = self.prepare(true)?;
+        self.check_session()?;
+        self.options.validate()?;
+        if self.options.hooks() {
+            fs::create_dir_all(self.dir)?;
+            self.options.hook("before", self.dir)?;
+        }
+        let status = self.run_client(started, &mut progress)?;
+        self.options.hook("after", self.dir)?;
+        Ok(status)
+    }
+    fn run_client(
+        &self,
+        started: impl FnOnce(),
+        mut progress: impl FnMut(&str),
+    ) -> Result<std::process::ExitStatus> {
+        let (mut cmd, snapshot) = self.prepare(!self.tuning.crac)?;
+        if self.tuning.crac {
+            match crac::start(self, &cmd, &mut progress, false, None) {
+                Ok(running) => {
+                    started();
+                    return running.wait(&mut progress);
+                }
+                Err(e) => {
+                    self.check_session()?;
+                    progress(&format!("CRaC 不可用，常规启动 · {e}"));
+                }
+            }
+        }
         let mut child = cmd.spawn().context("无法启动 Java")?;
         started();
         if let Some(msg) = snapshot.message() {
@@ -226,26 +269,29 @@ impl Launch<'_> {
         Ok(status)
     }
 
+    fn check_session(&self) -> Result<()> {
+        match self.identity {
+            crate::auth::Identity::Microsoft(s) => ensure!(s.valid(), "登录已过期"),
+            crate::auth::Identity::Local(p) => ensure!(p.fresh(), "请重新检测本地账户的网络地区"),
+        }
+        Ok(())
+    }
+
     fn prepare(&self, allow_snapshot: bool) -> Result<(Command, Snapshot)> {
         let id = self.version;
         let root = self.root;
         let data = resolve(root, id, 0)?;
+        self.check_session()?;
         let (uuid, user_type, access, xuid, client_id, legacy) = match self.identity {
-            crate::auth::Identity::Microsoft(s) => {
-                ensure!(s.valid(), "登录已过期");
-                (
-                    s.uuid.as_str(),
-                    "msa",
-                    s.access.as_str(),
-                    s.xuid.as_str(),
-                    crate::auth::CLIENT_ID,
-                    format!("token:{}:{}", s.access, s.uuid),
-                )
-            }
-            crate::auth::Identity::Local(p) => {
-                ensure!(p.fresh(), "请重新检测本地账户的网络地区");
-                (p.uuid(), "legacy", "", "", "", String::new())
-            }
+            crate::auth::Identity::Microsoft(s) => (
+                s.uuid.as_str(),
+                "msa",
+                s.access.as_str(),
+                s.xuid.as_str(),
+                crate::auth::CLIENT_ID,
+                format!("token:{}:{}", s.access, s.uuid),
+            ),
+            crate::auth::Identity::Local(p) => (p.uuid(), "legacy", "", "", "", String::new()),
         };
         self.memory.validate()?;
         let jar = data["jar"].as_str().unwrap_or(id);
@@ -258,28 +304,49 @@ impl Launch<'_> {
                 "存在缺失或停用的前置，请查看资源中心的依赖拓扑"
             );
         }
+        let opts = self.options;
+        opts.validate()?;
+        if opts.has("verify") {
+            let sha = data["downloads"]["client"]["sha1"]
+                .as_str()
+                .context("清单缺少客户端 SHA-1")?;
+            ensure!(
+                crate::install::verify(
+                    &root.join("versions").join(jar).join(format!("{jar}.jar")),
+                    sha
+                )?,
+                "客户端 JAR 校验失败，请重新安装"
+            );
+        }
         let cp = classpath(root, jar, &data)?;
         let java = java_path(root, &data, self.java);
-        let mut cmd = Command::new(java);
+        let mut cmd = opts.command(&java, data["javaVersion"]["majorVersion"].as_u64())?;
         cmd.arg(format!("-Xmx{}M", self.memory.mib()));
+        opts.jvm(&mut cmd, self.memory.mib())?;
         let tuning = self.tuning;
-        if tuning.initial_heap {
-            cmd.arg(format!("-Xms{}M", self.memory.mib() / 2));
-        }
-        if tuning.g1 || tuning.dedup {
-            cmd.arg("-XX:+UseG1GC");
-        }
-        if tuning.dedup {
-            cmd.arg("-XX:+UseStringDeduplication");
-        }
-        if tuning.parallel_refs {
-            cmd.arg("-XX:+ParallelRefProcEnabled");
+        if !opts.has("plain") {
+            if tuning.initial_heap && !opts.has("min") {
+                cmd.arg(format!("-Xms{}M", self.memory.mib() / 2));
+            }
+            if tuning.g1 || tuning.dedup {
+                cmd.arg("-XX:+UseG1GC");
+            }
+            if tuning.dedup {
+                cmd.arg("-XX:+UseStringDeduplication");
+            }
+            if tuning.parallel_refs {
+                cmd.arg("-XX:+ParallelRefProcEnabled");
+            }
         }
         let libs = root.join("libraries");
         let assets = root.join("assets");
         let mut natives = root.join("versions").join(id).join("natives");
         if !natives.is_dir() {
             natives = root.join("versions").join(jar).join("natives");
+        }
+        if let Some(custom) = opts.get("natives") {
+            natives = PathBuf::from(custom);
+            ensure!(natives.is_dir(), "原生库目录不存在");
         }
         let legacy_assets = assets.join("virtual/legacy");
         let vars = [
@@ -325,7 +392,9 @@ impl Launch<'_> {
             }
         }
         fs::create_dir_all(self.dir)?;
-        let snapshot = if allow_snapshot {
+        let snapshot = if allow_snapshot && self.tuning.snapshot && !opts.can_restore() {
+            Snapshot::Unavailable
+        } else if allow_snapshot {
             Snapshot::plan(self, &mut cmd, &cp, &params)
         } else {
             Snapshot::Off
@@ -341,14 +410,17 @@ impl Launch<'_> {
         } else {
             params.extend(arguments(&args["game"])?);
         }
-        if let Some(size) = self.resolution {
+        if let Some(size) = self.resolution.filter(|_| !opts.has("original")) {
             if size == "全屏" {
                 if !params.iter().any(|arg| arg == "--fullscreen") {
                     params.push("--fullscreen".into())
                 }
             } else {
                 let (width, height) = size.split_once(" × ").context("无效窗口大小")?;
-                for (key, value) in [("--width", width), ("--height", height)] {
+                for (key, value) in [
+                    ("--width", opts.get("width").unwrap_or(width)),
+                    ("--height", opts.get("height").unwrap_or(height)),
+                ] {
                     if let Some(i) = params.iter().position(|arg| arg == key) {
                         *params.get_mut(i + 1).context("无效窗口参数")? = value.into();
                     } else {
@@ -379,6 +451,7 @@ impl Launch<'_> {
             expanded.push_str(rest);
             cmd.arg(expanded);
         }
+        opts.game(&mut cmd)?;
         let path = self.dir.join("lemon.log");
         if tuning.backup_log && path.is_file() {
             fs::rename(&path, self.dir.join("lemon.previous.log"))?;
@@ -463,6 +536,7 @@ mod compatibility {
             identity: &crate::auth::Identity::Microsoft(crate::auth::fixture()),
             memory: crate::memory::Memory::limited(25),
             java: None,
+            options: &Default::default(),
             tuning: Default::default(),
             resolution: None,
         }
@@ -503,6 +577,7 @@ mod compatibility {
             identity: &crate::auth::Identity::Microsoft(crate::auth::fixture()),
             memory: crate::memory::Memory::limited(25),
             java: None,
+            options: &Default::default(),
             tuning: Default::default(),
             resolution: None,
         }

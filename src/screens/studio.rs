@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::options::{FIELDS, GROUPS, ROWS};
 use crate::resources::{CATEGORIES, CONDITIONS, Item};
 
 impl Screen {
@@ -376,36 +377,36 @@ impl Screen {
         self.text(1316, 783, "移除", "B16", K);
         self.hit(1258, 752, 126, 50, "discard");
     }
-    pub(super) fn settings(&mut self, model: &Model<'_>, section: usize) {
+    pub(super) fn settings(&mut self, model: &Model<'_>, section: usize, advanced: usize) {
         let state = model.state;
         let current = state.profiles.get(state.current);
         self.line(56, 252, 353, 252, K, 1.3);
-        for (j, name) in ["实例参数", "启动器偏好", "关于", "高级启动"]
+        for (j, name) in ["实例参数", "启动器偏好", "关于", "高级启动", "实验功能"]
             .iter()
             .enumerate()
         {
-            let y = 253 + j as i32 * 83;
+            let y = 253 + j as i32 * 74;
             let on = j == section;
             if on {
-                self.fill(56, y, 297, 82, Y);
-                self.icon("arrow", 322, y + 41, 22, INK, "none");
+                self.fill(56, y, 297, 73, Y);
+                self.icon("arrow", 322, y + 37, 22, INK, "none");
             }
             self.text(
                 74,
-                y + 55,
+                y + 51,
                 &format!("0{}", j + 1),
                 "D39",
                 if on { INK } else { G },
             );
             self.text(
                 143,
-                y + 49,
+                y + 45,
                 name,
                 if on { "B19" } else { "C19" },
                 if on { INK } else { K },
             );
-            self.hit(56, y, 297, 82, &format!("section:{j}"));
-            self.line(56, y + 82, 353, y + 82, L, 1.);
+            self.hit(56, y, 297, 73, &format!("section:{j}"));
+            self.line(56, y + 73, 353, y + 73, L, 1.);
         }
         self.action_box(56, 678, 297, "游戏目录与首次设置", "setup", false);
         if current.is_some() {
@@ -415,7 +416,7 @@ impl Screen {
             self.end(330, 780, "JSON", "M13", G);
             self.hit(56, 748, 297, 54, "studio-export");
         }
-        if section == 1 || (matches!(section, 0 | 3) && current.is_some()) {
+        if matches!(section, 1 | 3) || (matches!(section, 0 | 4) && current.is_some()) {
             self.icon("checkring", 1067, 170, 20, G, "none");
             self.text(1087, 176, "自动保存", "C15", G);
             self.border(1212, 142, 172, 55, K, 1.4);
@@ -427,72 +428,79 @@ impl Screen {
         match section {
             1 => self.preferences(state),
             2 => self.about(),
-            3 if current.is_some() => {
+            4 if current.is_some() => {
                 let p = current.unwrap();
-                let t = p.tuning;
                 self.text(426, 299, &shorten(&p.name, 18), "B22", K);
                 self.icon("down", 760, 292, 18, K, "none");
                 self.hit(426, 263, 360, 58, "choose");
-                self.end(
-                    1384,
-                    299,
-                    "仅对当前实例生效    /    适用于 HotSpot JVM",
-                    "C15",
+                self.end(1384, 299, "实验功能    /    仅对当前实例生效", "C15", G);
+                self.line(426, 333, 1384, 333, L, 1.);
+                self.text(426, 389, "CRaC 进程快照", "B22", K);
+                self.text(
+                    426,
+                    427,
+                    "加载器启动前创建 C1 检查点，与 JVM 类快照互斥。",
+                    "C16",
                     G,
                 );
-                for (i, (label, note, on, key)) in [
-                    (
-                        "JVM 类快照",
-                        "Java 17+ · 正常退出后生成，下次启动复用已加载的类。",
-                        t.snapshot,
-                        "snapshot",
+                self.switch(1348, 384, p.tuning.crac, "tune:crac");
+                self.line(426, 470, 1384, 470, L, 1.);
+                self.text(426, 525, "Zulu CRaC JDK", "B19", K);
+                match p.java(model.root) {
+                    Some(m @ (21 | 25)) if matches!(p.loader(), "Fabric" | "NeoForge") => {
+                        let ready = crate::game::crac::runtime(model.root, m, model.java).is_some();
+                        self.text(
+                            426,
+                            563,
+                            &format!("Java {m}   /   Linux Warp   ·   与常规 Java 分开使用"),
+                            "C16",
+                            G,
+                        );
+                        if ready {
+                            self.icon("checkring", 1284, 530, 20, K, "none");
+                            self.end(1384, 536, "已就绪", "B17", K);
+                        } else {
+                            self.action_box(
+                                1160,
+                                508,
+                                224,
+                                &format!("下载 JDK {m}"),
+                                "crac-install",
+                                true,
+                            );
+                        }
+                    }
+                    _ => self.text(
+                        426,
+                        563,
+                        "请切换至 Java 21 或 25 的 Fabric 或 NeoForge 实例。",
+                        "C16",
+                        G,
                     ),
-                    (
-                        "初始堆内存",
-                        "启动时预留最大堆的 50%，会增加初始内存占用。",
-                        t.initial_heap,
-                        "heap",
-                    ),
-                    (
-                        "G1 垃圾收集器",
-                        "显式选择 G1，关闭后沿用 Java 默认值。",
-                        t.g1,
-                        "g1",
-                    ),
-                    (
-                        "字符串去重",
-                        "减少重复字符串占用，同时启用 G1。",
-                        t.dedup,
-                        "dedup",
-                    ),
-                    (
-                        "并行引用处理",
-                        "让多个 GC 工作线程共同处理引用。",
-                        t.parallel_refs,
-                        "refs",
-                    ),
-                    (
-                        "保留上次日志",
-                        "启动前将日志轮换为 lemon.previous.log。",
-                        t.backup_log,
-                        "log",
-                    ),
-                    (
-                        "启动前检查模组",
-                        "缺失或停用必需前置时阻止启动，可能增加耗时。",
-                        t.check_mods,
-                        "check",
-                    ),
-                ]
-                .iter()
-                .enumerate()
-                {
-                    let y = 333 + i as i32 * 69;
-                    self.line(426, y, 1384, y, L, 1.);
-                    self.text(426, y + 41, label, "B18", K);
-                    self.text(640, y + 41, note, "C15", G);
-                    self.switch(1348, y + 35, *on, &format!("tune:{key}"));
                 }
+                self.line(426, 613, 1384, 613, L, 1.);
+                self.text(426, 664, "C2 / C3 时序诊断", "B19", K);
+                self.switch(1348, 657, p.tuning.crac_trace, "tune:trace");
+                self.text(
+                    426,
+                    703,
+                    "记录模组初始化、原生库和主菜单时序到 lemon.log，不创建 C2 / C3 快照。",
+                    "C16",
+                    G,
+                );
+                self.line(426, 739, 1384, 739, L, 1.);
+                self.text(426, 779, "后台预热主菜单", "B19", K);
+                self.switch(1348, 774, p.tuning.preheat, "tune:preheat");
+                self.text(
+                    426,
+                    813,
+                    "登录后回到首页自动启动一次，持续占用内存和显存。15 分钟后自动显示窗口。",
+                    "C16",
+                    G,
+                );
+            }
+            3 => {
+                self.advanced_panel(state.global.tuning, &state.global.options, advanced, None);
             }
             _ => {
                 if let Some(p) = current {
@@ -504,10 +512,182 @@ impl Screen {
                 }
             }
         }
-        if section == 2 {
+        if section == 3 {
+            self.footer(
+                if !state.global.options.can_restore() {
+                    "全局参数已暂停快照和预热，实例可单独覆盖。"
+                } else {
+                    "全局设置自动保存。前往启动台 → 启动参数 → 高级启动，可为单个实例单独配置。"
+                },
+                "info",
+            )
+        } else if let Some(p) = current
+            && section == 4
+            && (p.tuning.crac || p.tuning.snapshot)
+            && !p.options.can_restore()
+        {
+            self.footer(
+                "自定义 Java、JVM 参数、环境变量、包装器或优先级已启用，快照和预热暂停。",
+                "info",
+            )
+        } else if let Some(p) = current
+            && matches!(section, 3 | 4)
+            && p.tuning.preheat
+            && !p.options.can_warm()
+        {
+            self.footer(
+                "配置了直达目标、额外游戏参数或启动前后命令，后台预热暂停。",
+                "info",
+            )
+        } else if section == 2 {
             self.footer("Minecraft Java 版启动器", "info")
         } else {
             self.footer("配置保存在本机游戏目录的 lemon.json 中", "folder")
+        }
+    }
+    pub(crate) fn advanced_panel(
+        &mut self,
+        t: crate::profiles::Tuning,
+        options: &crate::game::options::Options,
+        advanced: usize,
+        local: Option<&Profile>,
+    ) {
+        self.text(
+            426,
+            299,
+            if local.is_some() {
+                "当前实例"
+            } else {
+                "全局默认"
+            },
+            "B22",
+            K,
+        );
+        if local.is_some() {
+            self.icon("reset", 585, 292, 18, G, "none");
+            self.text(605, 298, "全部跟随全局", "C15", K);
+            self.hit(565, 265, 205, 51, "inherit-all");
+        } else {
+            self.text(552, 298, "应用到未单独设置的实例", "C15", G);
+        }
+        for (index, name) in GROUPS.iter().enumerate() {
+            let x = 794 + index as i32 * 118;
+            let selected = advanced == index;
+            if selected {
+                self.fill(x, 267, 118, 48, Y);
+            }
+            self.label(
+                x + 59,
+                298,
+                name,
+                "B17",
+                if selected { INK } else { K },
+                "middle",
+            );
+            self.hit(x, 267, 118, 48, &format!("advanced:{index}"));
+        }
+        if advanced > 0 {
+            let offset = (advanced - 1) * ROWS;
+            let end = if advanced == GROUPS.len() - 1 {
+                FIELDS.len()
+            } else {
+                offset + ROWS
+            };
+            let pitch = 483 / (end - offset) as i32;
+            for (i, f) in FIELDS[offset..end].iter().enumerate() {
+                let y = 333 + i as i32 * pitch;
+                let action = format!("option:{}", offset + i);
+                self.line(426, y, 1384, y, L, 1.);
+                self.text(426, y + pitch / 2 + 7, f.label, "B18", K);
+                self.text(630, y + pitch / 2 + 7, f.hint, "C15", G);
+                let overridden = local.is_some_and(|p| p.overrides(f.key));
+                if overridden {
+                    self.icon("reset", 1176, y + pitch / 2, 18, K, "none");
+                    self.hit(1154, y + 1, 44, pitch - 2, &format!("inherit:{}", f.key));
+                }
+                if f.toggle {
+                    self.switch(1348, y + pitch / 2, options.has(f.key), &action);
+                } else {
+                    let value = match options.get(f.key) {
+                        None => "设置".to_string(),
+                        Some(_)
+                            if matches!(
+                                f.key,
+                                "env" | "before" | "after" | "wrapper" | "game" | "jvm"
+                            ) =>
+                        {
+                            "已配置".to_string()
+                        }
+                        Some(v) => shorten(v, 8),
+                    };
+                    self.end(1346, y + pitch / 2 + 7, &value, "B16", K);
+                    self.icon("arrow", 1374, y + pitch / 2, 18, K, "none");
+                }
+                if overridden {
+                    self.hit(426, y + 1, 728, pitch - 2, &action);
+                    self.hit(1198, y + 1, 186, pitch - 2, &action);
+                } else {
+                    self.hit(426, y + 1, 958, pitch - 2, &action);
+                }
+            }
+        } else {
+            for (i, (label, note, on, key)) in [
+                (
+                    "JVM 类快照",
+                    "Java 17+ · 正常退出后生成，下次启动复用已加载的类。",
+                    t.snapshot,
+                    "snapshot",
+                ),
+                (
+                    "初始堆内存",
+                    "启动时预留最大堆的 50%，会增加初始内存占用。",
+                    t.initial_heap,
+                    "heap",
+                ),
+                (
+                    "G1 垃圾收集器",
+                    "显式选择 G1，关闭后沿用 Java 默认值。",
+                    t.g1,
+                    "g1",
+                ),
+                (
+                    "字符串去重",
+                    "减少重复字符串占用，同时启用 G1。",
+                    t.dedup,
+                    "dedup",
+                ),
+                (
+                    "并行引用处理",
+                    "让多个 GC 工作线程共同处理引用。",
+                    t.parallel_refs,
+                    "refs",
+                ),
+                (
+                    "保留上次日志",
+                    "启动前将日志轮换为 lemon.previous.log。",
+                    t.backup_log,
+                    "log",
+                ),
+                (
+                    "启动前检查模组",
+                    "缺失或停用必需前置时阻止启动，可能增加耗时。",
+                    t.check_mods,
+                    "check",
+                ),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let y = 333 + i as i32 * 69;
+                self.line(426, y, 1384, y, L, 1.);
+                self.text(426, y + 41, label, "B18", K);
+                self.text(640, y + 41, note, "C15", G);
+                if local.is_some_and(|p| p.overrides(key)) {
+                    self.icon("reset", 1176, y + 35, 18, K, "none");
+                    self.hit(1154, y + 1, 44, 67, &format!("inherit:{key}"));
+                }
+                self.switch(1348, y + 35, *on, &format!("tune:{key}"));
+            }
         }
     }
     fn parameters(&mut self, p: &Profile, root: &Path) {
@@ -534,7 +714,9 @@ impl Screen {
         self.text(
             616,
             396,
-            if p.jdk.is_some() {
+            if p.options.has("java") {
+                "使用自定义 Java 路径"
+            } else if p.jdk.is_some() {
                 "使用指定的 JDK"
             } else {
                 "根据游戏版本自动匹配"
@@ -550,9 +732,12 @@ impl Screen {
         self.hit(426, 354, 958, 72, "hub:java");
         self.text(426, 506, "分配内存", "B18", K);
         self.text(522, 506, "Memory", "D25", G);
+        if p.options.has("auto") {
+            self.text(635, 505, "自动 · 调整后改为手动", "C15", G);
+        }
         for (x, key, disabled) in [
-            (1276, "minus", p.memory <= Memory::MIN),
-            (1335, "plus", p.memory >= Memory::maximum()),
+            (1276, "minus", p.heap() <= Memory::MIN),
+            (1335, "plus", p.heap() >= Memory::maximum()),
         ] {
             let c = if disabled { L } else { K };
             self.border(x, 473, 49, 49, c, 1.2);
@@ -566,12 +751,13 @@ impl Screen {
         }
         self.ruler(Ruler::SETTINGS);
         self.text(426, 697, "窗口大小", "B18", K);
-        let full = p.resolution == "全屏";
+        let full = p.resolution == "全屏" && !p.options.has("original");
+        let label = p.window_label();
         self.border(1140, 667, 244, 48, if full { L } else { "#93958F" }, 1.2);
         self.text(
             1163,
             697,
-            if full { &p.windowed } else { &p.resolution },
+            if full { &p.windowed } else { &label },
             "M16",
             if full { G } else { K },
         );
@@ -585,8 +771,8 @@ impl Screen {
     fn preferences(&mut self, state: &Settings) {
         self.text(426, 302, "启动器偏好", "B28", K);
         self.end(1384, 299, "对所有实例生效", "C15", G);
-        self.text(74, 629, "深色模式", "B17", K);
-        self.switch(317, 623, state.dark, "theme");
+        self.text(74, 656, "深色模式", "B17", K);
+        self.switch(317, 650, state.dark, "theme");
         self.line(426, 333, 1384, 333, L, 1.);
         for (i, (name, note)) in [
             (

@@ -53,3 +53,35 @@ jobs:
           path: ${{ matrix.output }}/*-static.tar.xz
           if-no-files-found: error
           archive: false
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: linux
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Collect verified Linux packages
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: cocktail-lemon-linux-*
+          path: packages
+      - name: Publish both architectures and combined checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir release
+          for arch in x86_64 aarch64; do
+            dir=packages/cocktail-lemon-linux-$arch
+            (cd "$dir" && sha256sum -c SHA256SUMS)
+            cp "$dir"/*.{AppImage,deb,rpm,snap,tar.xz} release/
+            cat "$dir/SHA256SUMS" >> release/SHA256SUMS
+          done
+          cd release
+          test "$(wc -l < SHA256SUMS)" -eq 12
+          sha256sum -c SHA256SUMS
+          gh release create "$TAG" ./* --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Cocktail Lemon $TAG" --notes-from-tag

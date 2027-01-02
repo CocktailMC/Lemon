@@ -161,6 +161,9 @@ struct App {
     draft: Profile,
     editor: String,
     import_path: String,
+    option_value: String,
+    config_advanced: bool,
+    config_group: usize,
     select_all: bool,
     error: String,
     page: usize,
@@ -169,6 +172,8 @@ struct App {
     picker: Option<pages::Picker>,
     message: String,
     queue: Queue,
+    warm: Option<(Ticket, crate::game::crac::Warm)>,
+    preheated: bool,
     failure: Option<anyhow::Error>,
     scanner: Option<Ticket>,
     refresh_pending: bool,
@@ -178,7 +183,77 @@ impl App {
     fn game_dir(&self) -> PathBuf {
         self.state.directory(&self.root, self.state.current)
     }
+    fn pending_warm(&self) -> Option<&crate::game::crac::Warm> {
+        let (ticket, warm) = self.warm.as_ref()?;
+        let task = self.queue.get(*ticket)?;
+        (task.active()
+            && task.profile == Some(self.state.profiles.get(self.state.current)?.id)
+            && warm.pending())
+        .then_some(warm)
+    }
+
+    fn auto_preheat(&mut self) -> Result<()> {
+        if let Some((ticket, warm)) = &self.warm
+            && self.queue.get(*ticket).is_some_and(|t| t.active())
+        {
+            if self.account.identity.is_none()
+                || self.account.ticket.is_some()
+                || self
+                    .queue
+                    .get(*ticket)
+                    .and_then(|t| t.profile)
+                    .is_some_and(|id| {
+                        !self
+                            .state
+                            .profiles
+                            .iter()
+                            .any(|p| p.id == id && p.tuning.preheat)
+                    })
+            {
+                warm.reveal();
+            }
+            return Ok(());
+        }
+        let Some(p) = self.state.profiles.get(self.state.current) else {
+            return Ok(());
+        };
+        if self.preheated
+            || !p.tuning.preheat
+            || !p.tuning.crac
+            || !p.effective(&self.state.global).options.can_warm()
+            || self.view.route != Page::Home
+            || !self.subpage.is_empty()
+            || self.queue.visible
+            || self.queue.busy(p.id)
+            || !self.versions.contains(&p.version)
+            || !matches!(p.loader(), "Fabric" | "NeoForge")
+            || !p.java(&self.root).is_some_and(|major| {
+                matches!(major, 21 | 25)
+                    && crate::game::crac::runtime(&self.root, major, self.java.as_deref()).is_some()
+            })
+        {
+            return Ok(());
+        }
+        match &self.account.identity {
+            Some(Identity::Microsoft(s)) if s.valid() => (),
+            Some(Identity::Local(p)) if p.fresh() => (),
+            _ => return Ok(()),
+        }
+        self.launch(false, true)
+    }
+
     fn start(&mut self, latest: bool) -> Result<()> {
+        if !latest && let Some(warm) = self.pending_warm() {
+            warm.reveal();
+            self.state.profiles[self.state.current].last_played = screens::now();
+            self.state.save(&self.root)?;
+            self.artwork_dirty = true;
+            return Ok(());
+        }
+        self.launch(latest, false)
+    }
+
+    fn launch(&mut self, latest: bool, preheat: bool) -> Result<()> {
         let Some(current) = self.state.profiles.get(self.state.current) else {
             return Ok(());
         };
@@ -189,13 +264,14 @@ impl App {
         }
         self.state.save(&self.root)?;
         self.view.route = Page::Home;
-        let profile = self.state.profiles[self.state.current].clone();
+        let profile = self.state.profiles[self.state.current].effective(&self.state.global);
         let root = self.root.clone();
         let dir = self.game_dir();
 
         let java = self
             .java
             .clone()
+            .or_else(|| profile.options.java())
             .or_else(|| install::jdk::matching(&root, profile.jdk?));
         let download = latest || !self.versions.contains(&profile.version);
         let identity = self.account.identity.clone();
@@ -242,8 +318,19 @@ impl App {
                 },
             );
         } else {
-            self.queue.submit(
-                format!("运行游戏 · {}", profile.name),
+            self.preheated = true;
+            let warm = preheat.then(crate::game::crac::Warm::default);
+            let control = warm.clone();
+            let ticket = self.queue.submit(
+                format!(
+                    "{} · {}",
+                    if preheat {
+                        "预热主菜单"
+                    } else {
+                        "运行游戏"
+                    },
+                    profile.name
+                ),
                 Work::Launch(profile.id, dir.clone()),
                 move |report| {
                     let mut identity = identity.context("请先选择游戏账户")?;
@@ -259,19 +346,22 @@ impl App {
                         dir: &dir,
                         version: &profile.version,
                         identity: &identity,
-                        memory: profile.memory,
+                        options: &profile.options,
+                        memory: profile.heap(),
                         java: java.as_deref(),
                         tuning: profile.tuning,
                         resolution: Some(&profile.resolution),
                     };
                     let mut detail = String::new();
-                    let status = launch.run(
-                        || report.started(),
-                        |s| {
-                            detail = s.into();
-                            report.progress(s.into());
-                        },
-                    )?;
+                    let progress = |s: &str| {
+                        detail = s.into();
+                        report.progress(s.into());
+                    };
+                    let status = if let Some(control) = control {
+                        launch.preheat(control, progress)?
+                    } else {
+                        launch.run(|| report.started(), progress)?
+                    };
                     ensure!(
                         status.success(),
                         "游戏异常退出 ({status})，请查看 {}",
@@ -280,6 +370,9 @@ impl App {
                     Ok(Effect::Exited(detail))
                 },
             );
+            if let Some(warm) = warm {
+                self.warm = Some((ticket, warm));
+            }
         }
         Ok(())
     }
@@ -311,7 +404,15 @@ impl App {
     fn editing(&self) -> bool {
         matches!(
             self.subpage.as_str(),
-            "edit" | "new" | "import" | "add-resource" | "location" | "identity" | "install-game"
+            "local-option"
+                | "option-edit"
+                | "edit"
+                | "new"
+                | "import"
+                | "add-resource"
+                | "location"
+                | "identity"
+                | "install-game"
         ) || (self.subpage == "account" && self.account.identity.is_none())
             || (self.subpage.is_empty() && self.searching())
     }
@@ -322,7 +423,9 @@ impl App {
             return;
         }
         let search = self.subpage.is_empty();
-        let (field, limit) = if self.subpage == "location" {
+        let (field, limit) = if matches!(self.subpage.as_str(), "local-option" | "option-edit") {
+            (&mut self.option_value, 4096)
+        } else if self.subpage == "location" {
             (&mut self.setup.path, 4096)
         } else if self.subpage == "account" {
             (&mut self.account.alias, 16)
@@ -420,6 +523,7 @@ impl App {
         }
         if action == "enter" {
             match self.subpage.as_str() {
+                "local-option" | "option-edit" => return self.act("option-save"),
                 "install-game" => return self.act("confirm-game"),
                 "" if self.view.hub.searching => {
                     self.focus_search(false);
@@ -502,6 +606,30 @@ impl App {
             return Ok(());
         }
         if action == "left" || action == "right" {
+            let right = action == "right";
+            let step = |group: usize| {
+                if right {
+                    (group + 1).min(crate::game::options::GROUPS.len() - 1)
+                } else {
+                    group.saturating_sub(1)
+                }
+            };
+            if self.subpage == "config" {
+                if !self.config_advanced || (!right && self.config_group == 0) {
+                    return self.act(if right {
+                        "config-tab:1"
+                    } else {
+                        "config-tab:0"
+                    });
+                }
+                return self.act(&format!("advanced:{}", step(self.config_group)));
+            }
+            if self.subpage.is_empty()
+                && self.view.route == Page::Settings
+                && self.view.section == 3
+            {
+                return self.act(&format!("advanced:{}", step(self.view.advanced)));
+            }
             if home && self.subpage.is_empty() && n > 0 {
                 return self.act(if action == "left" { "prev" } else { "next" });
             }
@@ -597,10 +725,11 @@ impl App {
             "plus" | "minus" | "memory" => {
                 if self.subpage == "config" {
                     self.draft.memory = match key {
-                        "plus" => self.draft.memory.step(1),
-                        "minus" => self.draft.memory.step(-1),
+                        "plus" => self.draft.effective(&self.state.global).heap().step(1),
+                        "minus" => self.draft.effective(&self.state.global).heap().step(-1),
                         _ => Memory::limited(arg.parse()?),
                     };
+                    self.draft.change_option("auto", "")?;
                     return Ok(());
                 }
                 if !self.subpage.is_empty()
@@ -611,11 +740,12 @@ impl App {
                 }
                 let p = &mut self.state.profiles[i];
                 let m = match key {
-                    "plus" => p.memory.step(1),
-                    "minus" => p.memory.step(-1),
+                    "plus" => p.effective(&self.state.global).heap().step(1),
+                    "minus" => p.effective(&self.state.global).heap().step(-1),
                     "memory" => Memory::limited(arg.parse()?),
                     _ => return Ok(()),
                 };
+                p.change_option("auto", "")?;
                 if m == p.memory {
                     return Ok(());
                 }
@@ -673,7 +803,9 @@ impl App {
                     return Ok(());
                 }
                 self.artwork_dirty = true;
-                if self.subpage == "versions" {
+                if self.subpage == "local-option" {
+                    self.show("config");
+                } else if self.subpage == "versions" {
                     self.subpage = self.editor.clone()
                 } else {
                     self.show("")
@@ -733,6 +865,8 @@ impl App {
             }
             "new" | "edit" | "config" => {
                 if key == "config" {
+                    self.config_advanced = false;
+                    self.config_group = 0;
                     self.selected = i
                 }
                 self.draft = if key == "new" {
@@ -753,11 +887,13 @@ impl App {
                 return Ok(());
             }
             "draft-plus" => {
-                self.draft.memory = self.draft.memory.step(1);
+                self.draft.memory = self.draft.effective(&self.state.global).heap().step(1);
+                self.draft.change_option("auto", "")?;
                 return Ok(());
             }
             "draft-minus" => {
-                self.draft.memory = self.draft.memory.step(-1);
+                self.draft.memory = self.draft.effective(&self.state.global).heap().step(-1);
+                self.draft.change_option("auto", "")?;
                 return Ok(());
             }
             "isolate" => {
@@ -765,6 +901,7 @@ impl App {
                 return Ok(());
             }
             "resolution" => {
+                self.draft.override_size();
                 let pos = SIZES
                     .iter()
                     .position(|s| *s == self.draft.resolution)
@@ -1070,7 +1207,11 @@ impl App {
                     let adjust = matches!(a.as_str(), "plus" | "minus") || a.starts_with("memory:");
                     self.artwork_dirty = dirty_before || !adjust || {
                         let ends = [Memory::MIN, Memory::maximum()];
-                        ends.contains(&old.profiles[old.current].memory)
+                        old.profiles[old.current]
+                            .effective(&old.global)
+                            .options
+                            .has("auto")
+                            || ends.contains(&old.profiles[old.current].memory)
                             || ends.contains(&self.state.profiles[self.state.current].memory)
                     };
                 }
@@ -1088,6 +1229,10 @@ impl App {
         }
         if let Err(e) = self.poll() {
             self.message = format!("操作失败 · {e:#}");
+            self.show("alerts");
+        }
+        if let Err(e) = self.auto_preheat() {
+            self.message = format!("预热失败 · {e:#}");
             self.show("alerts");
         }
         if let Err(e) = self.sync_resources() {
@@ -1110,17 +1255,29 @@ impl App {
                     }
                 };
             }
+            let mut effective;
+            let state = if self.state.global == Default::default() {
+                &self.state
+            } else {
+                effective = self.state.clone();
+                for p in &mut effective.profiles {
+                    *p = p.effective(&self.state.global);
+                }
+                &effective
+            };
             let model = Model {
+                java: self.java.as_deref(),
                 activity: (
                     self.queue.active(),
                     self.queue.running(),
                     self.queue.unread,
                     self.queue.visible,
                 ),
-                state: &self.state,
+                state,
                 root: &self.root,
                 player: self.account.identity.as_ref().map_or("", Identity::name),
                 versions: &self.versions,
+                warm: self.pending_warm().map(|w| w.ready()),
                 busy: self
                     .state
                     .profiles
@@ -1152,7 +1309,7 @@ impl App {
         };
         let normal = self.subpage.is_empty() && !self.queue.visible;
         let home = normal && self.view.route == Page::Home;
-        let config = !self.queue.visible && self.subpage == "config";
+        let config = !self.queue.visible && self.subpage == "config" && !self.config_advanced;
         let visible = home
             || config
             || (normal && self.view.route == Page::Settings && self.view.section == 0);
@@ -1168,7 +1325,9 @@ impl App {
             } else {
                 std::ptr::null()
             },
-            value: profile.map_or(Memory::MIN, |p| p.memory).tenths(),
+            value: profile
+                .map_or(Memory::MIN, |p| p.effective(&self.state.global).heap())
+                .tenths(),
             min: Memory::MIN.tenths(),
             max: Memory::maximum().tenths(),
             track: if home {
@@ -1272,6 +1431,9 @@ pub fn run(root: PathBuf, anchor: PathBuf, args: Args) -> Result<()> {
         draft: Profile::new(VANILLA[0]),
         editor: String::new(),
         import_path: String::new(),
+        option_value: String::new(),
+        config_advanced: false,
+        config_group: 0,
         select_all: false,
         error: String::new(),
         page: 0,
@@ -1279,6 +1441,8 @@ pub fn run(root: PathBuf, anchor: PathBuf, args: Args) -> Result<()> {
         files: Vec::new(),
         picker: None,
         message: String::new(),
+        warm: None,
+        preheated: false,
         queue: Queue::new(|| unsafe { lemon_redraw() }),
         failure: None,
         scanner: None,

@@ -136,7 +136,7 @@ fn download_verified(
     Ok(())
 }
 
-fn verify(p: &Path, expected: &str) -> Result<bool> {
+pub(crate) fn verify(p: &Path, expected: &str) -> Result<bool> {
     let mut sha = Sha1::new();
     io::copy(&mut File::open(p)?, &mut sha)?;
     Ok(format!("{:x}", sha.finalize()) == expected)

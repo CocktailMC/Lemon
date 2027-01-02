@@ -49,6 +49,7 @@ pub struct Workspace {
     pub resources: Browser,
     pub hub: Hub,
     pub section: usize,
+    pub advanced: usize,
 }
 impl Workspace {
     pub fn new(state: &Settings) -> Self {
@@ -88,7 +89,7 @@ impl Library {
             match self.sort {
                 1 => version_key(&b.version).cmp(&version_key(&a.version)),
                 2 => a.name.to_lowercase().cmp(&b.name.to_lowercase()),
-                3 => b.memory.cmp(&a.memory),
+                3 => b.heap().cmp(&a.heap()),
                 _ => b.last_played.cmp(&a.last_played),
             }
         });
@@ -147,10 +148,12 @@ impl Info<'_> {
     }
 }
 pub struct Model<'a> {
+    pub java: Option<&'a Path>,
     pub state: &'a Settings,
     pub versions: &'a [String],
     pub player: &'a str,
     pub busy: bool,
+    pub warm: Option<bool>,
     pub activity: (usize, usize, bool, bool),
     pub root: &'a Path,
 }
@@ -212,7 +215,7 @@ impl Screen {
             Page::Library => s.library(model, &mut view.library),
             Page::Resources if view.hub.tab != Tab::Local => s.hub(model, &view.hub),
             Page::Resources => s.resources(model, &mut view.resources),
-            Page::Settings => s.settings(model, view.section),
+            Page::Settings => s.settings(model, view.section, view.advanced),
         }
         s.svg.push_str("</svg>");
         s
@@ -636,8 +639,8 @@ impl Screen {
             K,
         );
         self.text(722, y + 99, &format!("{} 个模组", r.mods), "C15", G);
-        self.text(897, y + 64, &format!("{} GB", p.memory), "M22", K);
-        self.meter(898, y + 86, 150, p.memory);
+        self.text(897, y + 64, &format!("{} GB", p.heap()), "M22", K);
+        self.meter(898, y + 86, 150, p.heap());
         self.favorite(r, 478, y + 70);
         self.commands(r, 1120, y + 46, 140);
         // Hit test nested controls before the full-width row beneath them.
@@ -684,8 +687,8 @@ impl Screen {
         );
         self.text(x + 314, 634, "/", "M15", G);
         self.end(x + 404, 634, &format!("{} 个模组", r.mods), "C15", K);
-        self.meter(x + 140, 680, 174, p.memory);
-        self.end(x + 404, 694, &format!("{} GB", p.memory), "M17", K);
+        self.meter(x + 140, 680, 174, p.heap());
+        self.end(x + 404, 694, &format!("{} GB", p.heap()), "M17", K);
         self.favorite(r, x + 388, 358);
         self.hit(x + 9, 322, 410, 399, &format!("pick:{}", r.index));
         self.commands(r, x + 24, 734, 256)
@@ -726,7 +729,13 @@ impl Screen {
         let i = state.current;
         let row = model.info(i);
         let p = row.p;
-        let (color, status, en, button, icon) = if model.busy {
+        let (color, status, en, button, icon) = if let Some(ready) = model.warm {
+            if ready {
+                ("#319764", "主菜单已就绪", "MENU READY", "进入游戏", "play")
+            } else {
+                (Y, "主菜单预热中", "WARMING UP", "显示游戏", "play")
+            }
+        } else if model.busy {
             (Y, "进行中", "IN PROGRESS", "查看任务", "time")
         } else if row.installed {
             ("#319764", "准备就绪", "READY TO PLAY", "启动游戏", "play")
@@ -771,9 +780,12 @@ impl Screen {
         self.line(746, 187, 1384, 187, K, 1.2);
         self.text(746, 232, "分配内存", "B16", K);
         self.text(829, 232, "Memory", "D23", G);
+        if p.options.has("auto") {
+            self.text(941, 231, "自动 · 调整后改为手动", "C15", G);
+        }
         for (x, key, enabled) in [
-            (1262, "minus", p.memory > Memory::MIN),
-            (1328, "plus", p.memory < Memory::maximum()),
+            (1262, "minus", p.heap() > Memory::MIN),
+            (1328, "plus", p.heap() < Memory::maximum()),
         ] {
             let c = if enabled { K } else { L };
             self.border(x, 278, 56, 56, c, 1.2);
@@ -790,7 +802,7 @@ impl Screen {
         self.line(746, 519, 1384, 519, L, 1.);
         self.line(746, 590, 1384, 590, K, 1.15);
         for (y, key, title, action, val) in [
-            (485, "expand", "窗口大小", "config", p.resolution.clone()),
+            (485, "expand", "启动参数", "config", p.window_label()),
             (
                 554,
                 "mod",
@@ -910,11 +922,13 @@ mod tests {
         };
         let screen = |state: &Settings, view: &mut Workspace, art: &Art| {
             let model = Model {
+                java: None,
                 state,
                 versions: &[],
                 player: "Steve",
                 root,
                 busy: false,
+                warm: None,
                 activity: Default::default(),
             };
             Screen::build(&model, view, art.targets(view.route))
@@ -1012,9 +1026,15 @@ mod tests {
         );
         art.render(view.route, true, horizon.svg)?;
         view.route = Page::Settings;
-        for (section, key) in ["fullscreen", "prefsort", "licences", "tune:check"]
-            .iter()
-            .enumerate()
+        for (section, key) in [
+            "fullscreen",
+            "prefsort",
+            "licences",
+            "tune:check",
+            "tune:crac",
+        ]
+        .iter()
+        .enumerate()
         {
             view.section = section;
             let settings = screen(&state, &mut view, &art);
@@ -1028,6 +1048,16 @@ mod tests {
                 );
             }
             art.render(view.route, section == 1, settings.svg)?;
+        }
+        view.section = 3;
+        for group in 1..crate::game::options::GROUPS.len() {
+            view.advanced = group;
+            let settings = screen(&state, &mut view, &art);
+            for row in 0..if group == 4 { 8 } else { 7 } {
+                let key = format!("option:{}", (group - 1) * 7 + row);
+                assert!(settings.targets.iter().any(|(name, _)| name == &key));
+            }
+            art.render(view.route, group % 2 == 0, settings.svg)?;
         }
         Ok(())
     }

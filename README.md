@@ -69,16 +69,16 @@ if [ "$(uname -m)" = aarch64 ]; then out=dist/aarch64; fi
 
 | 包格式 | 在 `dist/` 中执行 |
 | --- | --- |
-| RPM | `sudo dnf install ./cocktail-lemon-0.1.0-1.x86_64.rpm` |
-| DEB | `sudo apt install ./cocktail-lemon_0.1.0-1_amd64.deb` |
-| Snap | `sudo snap install --classic --dangerous ./cocktail-lemon_0.1.0_amd64.snap` |
-| AppImage | `chmod +x Cocktail-Lemon-0.1.0-x86_64.AppImage && ./Cocktail-Lemon-0.1.0-x86_64.AppImage` |
+| RPM | `sudo dnf install ./cocktail-lemon-0.2.0-1.x86_64.rpm` |
+| DEB | `sudo apt install ./cocktail-lemon_0.2.0-1_amd64.deb` |
+| Snap | `sudo snap install --classic --dangerous ./cocktail-lemon_0.2.0_amd64.snap` |
+| AppImage | `chmod +x Cocktail-Lemon-0.2.0-x86_64.AppImage && ./Cocktail-Lemon-0.2.0-x86_64.AppImage` |
 
 RPM、DEB 和 Snap 安装后可从应用菜单或用 `cocktail-lemon` 打开。AppImage 支持 `--install-desktop`。没有可用的 FUSE 挂载时可加 `--appimage-extract-and-run`。Snap 采用 [classic 模式](https://documentation.ubuntu.com/snapcraft/stable/explanation/classic-confinement/)，可访问外部 Java 和已有游戏目录，拥有与普通桌面程序相同的用户权限。本地 Snap 没有商店签名，`--dangerous` 跳过签名要求，请仅安装自己构建或已验证来源的文件。
 
 目标系统需要 glibc 2.36 或更新版本、兼容 GCC 12 的 libstdc++、Vulkan 1.3 驱动、FreeType、HarfBuzz、fontconfig 和中文字体，以及 X11 或 Wayland 桌面。包内含 Tessel、SDL3、SDL3_ttf 和 Forge 安装器专用的 zlib。游戏文件和 Java 运行时由启动器按需安装。
 
-[Linux packages 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/linux-packages.yml) 在推送到 `main`、推送 `v*` 标签或手动运行时构建。版本标签必须与 Cargo 版本一致，例如 `v0.1.0`。从运行详情的 Artifacts 单独下载动态版或静态版裸包，也可以下载包含全部格式及校验文件的 `cocktail-lemon-linux-x86_64` 或 `cocktail-lemon-linux-aarch64`。工作流只上传构建产物，不发布到 Snap Store 或 GitHub Releases。
+[Linux packages 工作流](https://github.com/CocktailMC/Lemon/actions/workflows/linux-packages.yml) 在推送到 `main`、推送 `v*` 标签或手动运行时构建。版本标签必须与 Cargo 版本一致，例如 `v0.2.0`。从运行详情的 Artifacts 单独下载动态版或静态版裸包，也可以下载包含全部格式及校验文件的 `cocktail-lemon-linux-x86_64` 或 `cocktail-lemon-linux-aarch64`。工作流只上传构建产物，不发布到 Snap Store 或 GitHub Releases。
 
 ## Fedora COPR
 
@@ -160,11 +160,45 @@ Fabric 的启动配置、Quilt 专用接口、加载器的独立校验文件仍�
 
 点击“从 Modrinth 补齐依赖”会提交已启用 JAR 的 SHA-1 摘要，按匹配的项目版本递归查找必需依赖。核对清单后一次安装。此功能依赖 Modrinth 收录的版本和依赖信息，未收录的本地模组需要手动处理。
 
-“设置 → 高级启动”按实例保存初始堆内存（最大堆的一半）、G1、字符串去重、并行引用处理、上次日志备份和启动前模组检查。默认全部关闭，字符串去重会启用 G1。开启模组检查后，每次启动都会读取本地模组，在必需前置缺失或停用时停止启动。可用 `cargo test --locked launch_preparation -- --ignored --nocapture` 测量模拟版本的 Java 命令准备时间，不包含 JVM 和游戏加载。
+“设置 → 高级启动 → 常用”可以配置初始堆内存（最大堆的一半）、G1、字符串去重、并行引用处理、上次日志备份和启动前模组检查。默认全部关闭，字符串去重会启用 G1。开启模组检查后，每次启动都会读取本地模组，在必需前置缺失或停用时停止启动。可用 `cargo test --locked launch_preparation -- --ignored --nocapture` 测量模拟版本的 Java 命令准备时间，不包含 JVM 和游戏加载。
+
+高级启动由「常用」和下方四个分页组成，共 36 项。点击横向标签、按左右键或横向滑动来切换页面。打开「减少动态效果」可关闭滑动动画。
+
+- **全局默认**在「设置 → 高级启动」中自动保存。没有单独设置的实例和未指定实例的命令行启动使用这些值。恢复默认只会清除全局设置。
+- **单个实例**从启动台的启动按钮旁点击设置图标，切换「实例配置 / 高级启动」。可跨标签编辑，最后点击「保存更改」一起提交。取消会放弃本次修改。
+- 带重置图标的行使用实例自己的值，点击图标可恢复跟随全局。「全部跟随全局」清除该实例的高级启动覆盖，保留实验功能。在实例里明确关闭开关或清空文本后保存，可停用相应的全局值。
+- 旧版实例已填写的值和启用的开关会保留。旧配置无法区分默认关闭和手动关闭，这些关闭项初次跟随全局。
+
+| 分页 | 可配置内容 |
+| --- | --- |
+| Java | 自定义 Java 可执行文件、自动内存、初始堆 MiB、元空间上限 MiB、暂停 JVM 优化、附加 JVM 参数、检查 Java 主版本 |
+| 游戏 | 窗口宽、高、沿用游戏窗口、直达单人世界、直连服务器、进入 Realms、附加游戏参数 |
+| 原生库 | 原生库目录、系统 GLFW、系统 OpenAL、独显优先、Mesa OpenGL 驱动、Mesa Vulkan 设备、环境变量 |
+| 进程 | 启动包装器、启动前命令、退出后命令、降低进程优先级、客户端 JAR 校验、Log4j 2 调试输出、GC 日志、CPU 亲和性 |
+
+自动内存使用物理内存的一半，最多 8 GiB。手动调整标尺会关闭自动模式。显式指定的初始堆优先于 50% 预留。命令行使用 `--instance` 时读取实例配置，`--java` 和 `--memory` 优先。直达选项适用于支持 Quick Play 的客户端，保存一个目标会清除另外两个。系统库及显卡选择需要对应的 Linux 驱动和库支持。
+
+命令与参数以空格分隔，带空格的值请加引号。环境变量可写成 `LANG=C.UTF-8 TEST_NAME="My Pack"`。启动包装器会收到 Java 路径和完整游戏参数，可能包含登录令牌。只使用可信程序。启动前和退出后命令在游戏目录中同步执行，不自动调用 Shell。启动前命令失败时取消启动，游戏异常退出后仍执行退出命令。这四个分页不会随实例配置导出。不要将密钥写入配置或共享本地配置文件。
+
+自定义 Java、附加 JVM 参数、环境变量、包装器和进程优先级会暂停快照和预热。直达目标、附加游戏参数和启动前后命令也会暂停主菜单预热。
+
+### 限制游戏使用的 CPU（Linux）
+
+在「设置 → 高级启动 → 进程 → CPU 亲和性」中查看当前允许的逻辑 CPU 编号和绑定预览。留空使用系统默认范围。保存后在下次启动生效，已经预热的游戏需要先退出。也可以用 `lemon --play <版本 ID> --cpu 2` 临时指定，不修改已保存的设置。
+
+| 输入 | 生效范围 |
+| --- | --- |
+| `2` | 只允许逻辑 CPU 2，所有 JVM 线程在这一个硬件线程上分时运行 |
+| `core:2` | 逻辑 CPU 2 所在物理核心的可用硬件线程，可能包含 SMT 同级线程 |
+| `0,2-3` | 只允许逻辑 CPU 0、2、3，允许在这三个 CPU 间调度 |
+
+Lemon 在执行 Java 或包装器之前调用 Linux 的 [sched_setaffinity](https://man7.org/linux/man-pages/man2/sched_setaffinity.2.html)。[新线程继承创建者的亲和性](https://man7.org/linux/man-pages/man3/pthread_create.3.html)。CRaC 创建与恢复使用同一范围，在交接游戏参数前检查恢复后的线程。显式指定不可用的 CPU 会报错。启动器以及启动前后命令保持原有调度范围。
+
+绑定不会独占 CPU，也不阻止其他程序或原生库主动修改亲和性。限制到单个逻辑 CPU 会让渲染、模组加载和垃圾回收竞争同一个硬件线程，可能增加启动耗时。
 
 ### JVM 类快照（实验性）
 
-在“设置 → 高级启动”中为当前实例开启“JVM 类快照”，或在命令行 `--play` 时加上 `--snapshot`。默认关闭。适用于支持 AppCDS 的 HotSpot Java 17 及以上版本。
+在“启动台 → 启动参数 → 高级启动”中为当前实例开启“JVM 类快照”，或在命令行 `--play` 时加上 `--snapshot`。默认关闭。适用于支持 AppCDS 的 HotSpot Java 17 及以上版本。
 
 1. 第一次启动记录 JVM 加载的类。正常退出后，Lemon 另外启动一个不带游戏参数的 JVM 生成并验证快照，任务中心会显示结果。此步骤会增加首次退出后的等待时间。
 2. 再次启动时，JVM 尝试映射可共享的类。游戏仍会重新验证会话并初始化窗口、图形、网络和世界。快照不含运行中的游戏进程内存，也不能用来恢复存档进度。已签名的 Minecraft 客户端类和部分自定义加载器的类无法共享，实际收益取决于实例。
@@ -243,6 +277,47 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked keyring_roundtrip -- --ignored
 LEMON_TEST_MC="$HOME/.lemon/minecraft" LEMON_TEST_VERSION=1.20.1 cargo test --locked live_forge -- --ignored --nocapture
 ```
+
+### Lemon Bridge 与 CRaC 实验
+
+仅支持 Linux 下使用 Java 21 或 25 的 Fabric、NeoForge 实例。选择实例后，打开「设置 → 实验功能」，下载对应的 Zulu CRaC JDK，开启「CRaC 进程快照」。内置下载面向 x86_64 和 aarch64 的 glibc 环境，独立于常规 Java。也可以将 `LEMON_CRAC_HOME` 指向带 Warp 和 javac 的匹配 JDK 目录。命令行可用 `lemon --play <版本 ID> --crac`。默认关闭，与「JVM 类快照」AppCDS 互斥。
+
+首次启动需要编译 Bridge、创建并恢复 C1，可能更慢。Bridge 只预加载部分加载器类，等待工作线程结束，检查原生库映射后生成检查点。恢复回调完成后，Rust 再次检查当前会话的本地有效期，通过管道发送本次游戏参数和登录令牌。加载器主入口、模组初始化、图形和音频初始化、世界及配置访问都留在恢复之后。这里没有联网重新认证、保存游戏进度或重建已有原生句柄。实际加速效果需按实例测量。
+
+检查点保存在游戏根目录的 `.lemon-crac`，会根据实例目录、Java、类路径、模组、JVM 参数和 Bridge 的变化重新生成。关闭游戏和启动器后可删除此目录。请勿分享或导入他人的进程镜像。准备或恢复失败时，Lemon 会尝试常规启动。交接成功后若游戏崩溃，不会重复启动。
+
+#### 后台预热主菜单
+
+在「设置 → 实验功能」中安装对应 JDK，打开「后台预热主菜单」。开关会同时启用 CRaC。先在账户面板登录或恢复有效会话，再回到当前实例首页。Lemon 会自动启动一次游戏。直接点击「启动游戏」后才登录会按常规流程进入游戏。后台启动失败时不会另外启动一个客户端。
+
+- 「主菜单预热中」时可以点「显示游戏」提前查看同一个窗口。早期加载窗口可能短暂出现。
+- 「主菜单已就绪」表示 Bridge 在游戏线程连续三次检测到标准标题界面，且没有加载遮罩。点击「进入游戏」唤回驻留的 GLFW 或 SDL 窗口。自定义主菜单、首次设置和错误提示可能使窗口提前显示。
+- 预热会运行模组，持续占用内存、显存和部分 CPU，也可能播放菜单音乐。关闭预热或退出 Lemon 会让后台窗口重新显示。最多等待约 5 分钟识别菜单，预热约 15 分钟后自动显示。游戏进程退出后需重新加载。
+
+#### 磁盘检查点和时序诊断
+
+「C2 / C3 时序诊断」随 CRaC 恢复生效。在实例目录的 `lemon.log` 中搜索 `[Lemon Bridge]`，可查看恢复后观察到的原生库映射、模组初始化、渲染线程提交画面及标准主菜单就绪的时间。模组初始化记录中的 `nativeMapped=true` 表示当时已映射相关原生库。采样可能错过短调用，也无法证明所有模组初始化完成或主菜单可用。NeoForge 的早期窗口可能在模组构造前启用图形资源，因此暂不创建 C2 或主菜单 C3 检查点。
+
+### CRaC 验证
+
+以下测试分别验证模拟加载器的参数交接、预热与窗口唤回，以及已安装实例的 C1 创建与重复恢复。后者停在调用真实加载器主入口之前。请替换本地路径和版本 ID，并选择与实例匹配的 JDK。
+
+```sh
+export LEMON_CRAC_HOME=/path/to/zulu-crac-jdk21
+cargo test --locked crac_launch_handoff -- --ignored --nocapture
+LEMON_TEST_MC="$HOME/.lemon/minecraft" LEMON_TEST_VERSION=neoforge-21.1.269 \
+cargo test --locked crac_loader_bridge -- --ignored --nocapture
+```
+
+**原版类加载对照实验** 使用支持 Warp 的 Zulu CRaC JDK 和已安装的原版客户端。以下测试只在临时目录创建进程检查点，不修改游戏目录，不读取登录会话，不调用游戏入口。
+
+```sh
+LEMON_CRAC_HOME=/path/to/zulu-crac-jdk21 \
+LEMON_TEST_MC="$HOME/.lemon/minecraft" LEMON_TEST_VERSION=1.21.1 \
+cargo test --locked crac_client_probe -- --ignored --nocapture
+```
+
+测试复用 Lemon 的类路径解析逻辑，加载客户端入口及 2,000 个类，不执行类初始化。每次恢复都会验证内存标记、类对象、当前轮次参数和客户端 JAR 读取。两种模式交替执行，跳过首轮预热后各计时五次，计时包括启动进程、检查和退出。结果只衡量该实验工作负载，不代表进入游戏主菜单的时间。检查点随测试临时目录删除。启动器的“JVM 类快照”仍使用 AppCDS。
 
 ### 交互延迟复测
 

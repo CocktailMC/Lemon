@@ -46,6 +46,12 @@ struct Args {
     /// 在正常退出后创建 JVM 类快照，后续启动自动复用
     #[arg(long, requires = "play")]
     snapshot: bool,
+    /// 限制游戏逻辑 CPU（示例 2、0,2-3 或 core:2）
+    #[arg(long, requires = "play")]
+    cpu: Option<String>,
+    /// 实验性 CRaC 启动检查点（Fabric / NeoForge）
+    #[arg(long, requires = "play", conflicts_with = "snapshot")]
+    crac: bool,
     /// 使用系统密钥环中仍有效的已验证会话，不发起在线登录
     #[arg(long, requires = "play")]
     offline: bool,
@@ -112,8 +118,16 @@ fn main() -> Result<()> {
         let dir = i
             .map(|idx| state.directory(&root, idx))
             .unwrap_or_else(|| root.clone());
+        let profile = i.map(|idx| state.profiles[idx].effective(&state.global));
+        let mut options = profile
+            .as_ref()
+            .map_or_else(|| state.global.options.clone(), |p| p.options.clone());
+        if let Some(cpu) = opts.cpu {
+            options.set("cpu", &cpu)?;
+        }
         let java = opts
             .java
+            .or_else(|| options.java())
             .or_else(|| install::jdk::matching(&root, state.profiles.get(i?)?.jdk?));
         profiles::metadata(&root, &version)?;
         let identity = if opts.local {
@@ -132,22 +146,31 @@ fn main() -> Result<()> {
                 |s| eprintln!("{s}"),
             )?)
         };
-        let mut tuning = i.map(|idx| state.profiles[idx].tuning).unwrap_or_default();
-        tuning.snapshot |= opts.snapshot;
+        let mut tuning = profile.as_ref().map_or(state.global.tuning, |p| p.tuning);
+        if opts.crac || opts.snapshot {
+            tuning.crac = opts.crac;
+            tuning.snapshot = opts.snapshot;
+        }
         let launch = game::Launch {
             root: &root,
             dir: &dir,
             version: &version,
             identity: &identity,
-            memory: opts
-                .memory
-                .or_else(|| i.map(|idx| state.profiles[idx].memory))
-                .unwrap_or_else(|| memory::Memory::limited(40)),
+            options: &options,
+            memory: opts.memory.unwrap_or_else(|| {
+                options.heap(
+                    profile
+                        .as_ref()
+                        .map_or_else(|| memory::Memory::limited(40), |p| p.memory),
+                )
+            }),
             java: java.as_deref(),
             tuning,
-            resolution: i.map(|idx| state.profiles[idx].resolution.as_str()),
+            resolution: profile.as_ref().map(|p| p.resolution.as_str()).or_else(|| {
+                (options.has("width") || options.has("height")).then_some("1920 × 1080")
+            }),
         };
-        if tuning.snapshot {
+        if tuning.snapshot || tuning.crac || options.hooks() {
             use std::os::unix::process::ExitStatusExt;
             let status = launch.run(|| {}, |s| eprintln!("{s}"))?;
             std::process::exit(

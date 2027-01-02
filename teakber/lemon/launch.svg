@@ -57,7 +57,7 @@
   <path transform="translate(192.5 856.5) scale(0.7916666666666666)" d="M2 5h20v13H2zM5 9v4M9 9v4M13 9v4M17 9v4M5 18v2M9 18v2M15 18v2M19 18v2" stroke="#595B5C" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" fill="none" />
   <path d="M323 858L323 874" stroke="#C5C6C3" stroke-width="1" />
   <path transform="translate(346 857) scale(0.75)" d="M3 3h6v2a2.5 2.5 0 0 0 5 0V3h6v6h-1a2.5 2.5 0 0 0 0 5h1v6h-6v-1a2.5 2.5 0 0 0-5 0v1H3v-6h2a2.5 2.5 0 0 0 0-5H3z" stroke="#595B5C" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round" fill="none" />
-  <text x="1294" y="871" fill="#595B5C" xml:space="preserve" font-family="DM Mono" font-weight="400" font-style="normal" font-size="12" letter-spacing="0.6" text-anchor="end">COCKTAIL LEMON  /  V0.1.0</text>
+  <text x="1294" y="871" fill="#595B5C" xml:space="preserve" font-family="DM Mono" font-weight="400" font-style="normal" font-size="12" letter-spacing="0.6" text-anchor="end">COCKTAIL LEMON  /  V0.2.0</text>
   <path d="M1310 873L1317 859" stroke="#141414" stroke-width="1.6" />
   <path d="M1316 873L1323 859" stroke="#141414" stroke-width="1.6" />
   <path d="M1322 873L1329 859" stroke="#141414" stroke-width="1.6" />
