@@ -284,7 +284,7 @@ impl App {
                             source,
                             |s| r.progress(s),
                         )?;
-                        Ok(Effect::Created(p))
+                        Ok(Effect::Created(Box::new(p)))
                     },
                 );
             }
@@ -293,6 +293,14 @@ impl App {
                 h.page = 0;
                 self.load_projects()?
             }
+            "repair-mod" => {
+                h.category = 0;
+                let f = self.mod_filter()?;
+                let dir = self.game_dir();
+                self.message = "正在用已启用模组的 SHA-1 查询 Modrinth 必需依赖…".into();
+                self.show("resolve");
+                self.request(move || Ok(Reply::Plan(f.repair(&dir)?)));
+            }
             "resolve-mod" => {
                 let id = h.projects.get(h.pick).context("请先搜索")?.id.clone();
                 let f = self.mod_filter()?;
@@ -300,17 +308,52 @@ impl App {
                 self.show("resolve");
                 self.request(move || Ok(Reply::Plan(f.resolve(&id)?)));
             }
+            "choose-world" => {
+                self.view.hub.worlds = modrinth::worlds(&self.game_dir())?;
+                self.show("worlds");
+            }
             "confirm-mod" => {
                 let category = h.category;
+                let world = if category == modrinth::DATA {
+                    Some(h.worlds.get(index()?).context("请选择存档")?.clone())
+                } else {
+                    None
+                };
                 let dir = self.game_dir();
                 let plan = std::mem::take(&mut self.plan);
                 self.show("");
+                if category == modrinth::PACK {
+                    let game = self.mod_filter()?.game;
+                    let item = plan.into_iter().next().context("请选择整合包")?;
+                    let java = self.java.clone();
+                    self.queue.submit(
+                        format!("安装整合包 · {}", item.file),
+                        Work::Instance(game.clone(), category, item.file.clone()),
+                        move |r| {
+                            Ok(Effect::Pack(Box::new(modrinth::pack::prepare(
+                                &root,
+                                &item,
+                                &game,
+                                java.as_deref(),
+                                source,
+                                |s| r.progress(s),
+                            )?)))
+                        },
+                    );
+                    return Ok(());
+                }
                 let name = self.state.profiles[self.state.current].name.clone();
                 self.queue.submit(
                     format!("安装资源 · {name}"),
                     Work::Resource(self.state.profiles[self.state.current].id, dir.clone()),
                     move |r| {
-                        let file = modrinth::download(&dir, category, &plan, |s| r.progress(s))?;
+                        let target = if let Some(world) = world {
+                            ensure!(modrinth::worlds(&dir)?.contains(&world), "存档已变更");
+                            dir.join("saves").join(world)
+                        } else {
+                            dir.clone()
+                        };
+                        let file = modrinth::download(&target, category, &plan, |s| r.progress(s))?;
                         Ok(Effect::Resource(dir, category, file))
                     },
                 );
@@ -353,6 +396,7 @@ impl App {
         let title = match self.subpage.as_str() {
             "builds" => "加载器版本",
             "install-game" => "安装实例",
+            "worlds" => "选择存档并安装数据包",
             "install-mod" => "安装资源",
             "resolve" => "检查资源",
             _ => return None,
@@ -405,16 +449,35 @@ impl App {
                 p.button(24., 316., 154., "取消", "close", false);
                 p.button(190., 316., 322., "确认安装", "confirm-game", true);
             }
+            "worlds" => {
+                self.page = self.page.min(h.worlds.len().saturating_sub(1) / 4);
+                for (i, name) in h.worlds.iter().enumerate().skip(self.page * 4).take(4) {
+                    p.button(
+                        24.,
+                        90. + (i % 4) as f32 * 52.,
+                        488.,
+                        name,
+                        &format!("confirm-mod:{i}"),
+                        false,
+                    );
+                }
+                if h.worlds.len() > 4 {
+                    p.page()
+                }
+                p.button(178., 316., 334., "取消", "close", false);
+            }
             "install-mod" => {
                 self.page = self.page.min(self.plan.len().saturating_sub(1) / 4);
-                p.text(
-                    88.,
-                    &format!(
+                let note = if h.category == modrinth::PACK {
+                    "将创建独立实例，并安装清单指定的游戏、加载器和客户端文件。".into()
+                } else {
+                    format!(
                         "{}    /    {} 个文件（含必要依赖）",
                         self.state.profiles[self.state.current].name,
                         self.plan.len()
-                    ),
-                );
+                    )
+                };
+                p.text(88., &note);
                 for (i, item) in self.plan.iter().skip(self.page * 4).take(4).enumerate() {
                     p.text(129. + i as f32 * 36., &item.file);
                 }
@@ -432,7 +495,11 @@ impl App {
                 } else {
                     p.button(24., 316., 142., "取消", "close", false)
                 }
-                p.button(178., 316., 334., "确认下载并安装", "confirm-mod", true)
+                if h.category == modrinth::DATA {
+                    p.button(178., 316., 334., "选择目标存档", "choose-world", true)
+                } else {
+                    p.button(178., 316., 334., "确认下载并安装", "confirm-mod", true)
+                }
             }
             _ => {
                 p.add(Rect(24., 134., 488., 102.), &self.message, Kind::Label, "");

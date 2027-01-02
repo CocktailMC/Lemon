@@ -13,7 +13,7 @@ use crate::{
     game::{Launch, validate_alias},
     install,
     memory::Memory,
-    profiles::{Profile, SIZES, Settings, VANILLA, installed},
+    profiles::{Profile, SIZES, Settings, VANILLA},
     screens::Workspace,
     screens::{self, LOADERS, Library, Model, SORT, Screen},
 };
@@ -261,17 +261,23 @@ impl App {
                         identity: &identity,
                         memory: profile.memory,
                         java: java.as_deref(),
+                        tuning: profile.tuning,
                         resolution: Some(&profile.resolution),
                     };
-                    let mut child = launch.command()?.spawn().context("无法启动 Java")?;
-                    report.started();
-                    let status = child.wait()?;
+                    let mut detail = String::new();
+                    let status = launch.run(
+                        || report.started(),
+                        |s| {
+                            detail = s.into();
+                            report.progress(s.into());
+                        },
+                    )?;
                     ensure!(
                         status.success(),
                         "游戏异常退出 ({status})，请查看 {}",
                         dir.join("lemon.log").display()
                     );
-                    Ok(Effect::Exited)
+                    Ok(Effect::Exited(detail))
                 },
             );
         }
@@ -1221,7 +1227,7 @@ pub fn run(root: PathBuf, anchor: PathBuf, args: Args) -> Result<()> {
             .context("请安装 fontconfig 或指定 --font")?;
         PathBuf::from(String::from_utf8(output.stdout)?)
     };
-    let mut state = Settings::load(&root)?;
+    let (mut state, versions) = Settings::load_with_versions(&root)?;
     if !state.remember {
         state.current = 0;
     }
@@ -1251,7 +1257,7 @@ pub fn run(root: PathBuf, anchor: PathBuf, args: Args) -> Result<()> {
             anchor,
             ..Default::default()
         },
-        versions: installed(&root)?,
+        versions,
         root,
         state,
         player,

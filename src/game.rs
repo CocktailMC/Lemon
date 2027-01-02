@@ -1,7 +1,9 @@
+mod snapshot;
 use crate::profiles::{metadata, valid_id};
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
 use serde_json::Value;
+use snapshot::Snapshot;
 use std::{
     collections::HashSet,
     fs::{self, File},
@@ -127,6 +129,7 @@ pub(crate) fn maven_path(name: &str) -> Result<String> {
 
 fn classpath(root: &Path, id: &str, data: &Value) -> Result<String> {
     let mut paths = vec![];
+    let libraries = root.join("libraries");
     // A loader may repeat a dependency from its parent. NeoForge's union
     // filesystem rejects a second occurrence of the same JAR. Retain the
     // first entry in loader-first order, including distinct native classifiers.
@@ -148,9 +151,9 @@ fn classpath(root: &Path, id: &str, data: &Value) -> Result<String> {
                 .all(|c| matches!(c, Component::Normal(_))),
             "无效库路径"
         );
-        let file = root.join("libraries").join(&path);
-        ensure!(file.is_file(), "缺少游戏依赖 {path}");
+        let file = libraries.join(&path);
         if seen.insert(file.clone()) {
+            ensure!(file.is_file(), "缺少游戏依赖 {path}");
             paths.push(file);
         }
     }
@@ -192,11 +195,38 @@ pub struct Launch<'a> {
     pub identity: &'a crate::auth::Identity,
     pub memory: crate::memory::Memory,
     pub java: Option<&'a Path>,
+    pub tuning: crate::profiles::Tuning,
     pub resolution: Option<&'a str>,
 }
 
 impl Launch<'_> {
     pub fn command(&self) -> Result<Command> {
+        let (cmd, _) = self.prepare(false)?;
+        Ok(cmd)
+    }
+
+    pub fn run(
+        &self,
+        started: impl FnOnce(),
+        mut progress: impl FnMut(&str),
+    ) -> Result<std::process::ExitStatus> {
+        let (mut cmd, snapshot) = self.prepare(true)?;
+        let mut child = cmd.spawn().context("无法启动 Java")?;
+        started();
+        if let Some(msg) = snapshot.message() {
+            progress(msg)
+        }
+        let status = child.wait()?;
+        if status.success() {
+            let result = snapshot.finish(&mut progress);
+            if !result.is_empty() {
+                progress(result)
+            }
+        }
+        Ok(status)
+    }
+
+    fn prepare(&self, allow_snapshot: bool) -> Result<(Command, Snapshot)> {
         let id = self.version;
         let root = self.root;
         let data = resolve(root, id, 0)?;
@@ -220,10 +250,31 @@ impl Launch<'_> {
         self.memory.validate()?;
         let jar = data["jar"].as_str().unwrap_or(id);
         ensure!(valid_id(jar), "无效 JAR 标识");
+        if self.tuning.check_mods {
+            let mods = crate::resources::scan_mods(self.dir)?;
+            let graph = crate::resources::graph::Graph::build(&mods);
+            ensure!(
+                graph.missing.is_empty() && graph.disabled.is_empty(),
+                "存在缺失或停用的前置，请查看资源中心的依赖拓扑"
+            );
+        }
         let cp = classpath(root, jar, &data)?;
         let java = java_path(root, &data, self.java);
         let mut cmd = Command::new(java);
         cmd.arg(format!("-Xmx{}M", self.memory.mib()));
+        let tuning = self.tuning;
+        if tuning.initial_heap {
+            cmd.arg(format!("-Xms{}M", self.memory.mib() / 2));
+        }
+        if tuning.g1 || tuning.dedup {
+            cmd.arg("-XX:+UseG1GC");
+        }
+        if tuning.dedup {
+            cmd.arg("-XX:+UseStringDeduplication");
+        }
+        if tuning.parallel_refs {
+            cmd.arg("-XX:+ParallelRefProcEnabled");
+        }
         let libs = root.join("libraries");
         let assets = root.join("assets");
         let mut natives = root.join("versions").join(id).join("natives");
@@ -273,6 +324,12 @@ impl Launch<'_> {
                 }
             }
         }
+        fs::create_dir_all(self.dir)?;
+        let snapshot = if allow_snapshot {
+            Snapshot::plan(self, &mut cmd, &cp, &params)
+        } else {
+            Snapshot::Off
+        };
         params.push(
             data["mainClass"]
                 .as_str()
@@ -300,19 +357,37 @@ impl Launch<'_> {
                 }
             }
         }
-        for mut arg in params {
-            for (key, val) in vars {
-                arg = arg.replace(&format!("${{{key}}}"), val);
+        for arg in params {
+            // Expand only placeholders in the manifest, never re-scan long
+            // classpaths or substitute tokens inside user-supplied values.
+            let mut rest = arg.as_str();
+            if !rest.contains("${") {
+                cmd.arg(arg);
+                continue;
             }
-            ensure!(!arg.contains("${"), "无法解析启动参数");
-            cmd.arg(arg);
+            let mut expanded = String::with_capacity(arg.len());
+            while let Some((prefix, tail)) = rest.split_once("${") {
+                expanded.push_str(prefix);
+                let (key, after) = tail.split_once('}').context("无法解析启动参数")?;
+                let (_, value) = vars
+                    .iter()
+                    .find(|(name, _)| *name == key)
+                    .context("无法解析启动参数")?;
+                expanded.push_str(value);
+                rest = after;
+            }
+            expanded.push_str(rest);
+            cmd.arg(expanded);
         }
-        fs::create_dir_all(self.dir)?;
-        let log = File::create(self.dir.join("lemon.log"))?;
+        let path = self.dir.join("lemon.log");
+        if tuning.backup_log && path.is_file() {
+            fs::rename(&path, self.dir.join("lemon.previous.log"))?;
+        }
+        let log = File::create(path)?;
         cmd.current_dir(self.dir)
             .stdout(log.try_clone()?)
             .stderr(log);
-        Ok(cmd)
+        Ok((cmd, snapshot))
     }
 }
 
@@ -388,6 +463,7 @@ mod compatibility {
             identity: &crate::auth::Identity::Microsoft(crate::auth::fixture()),
             memory: crate::memory::Memory::limited(25),
             java: None,
+            tuning: Default::default(),
             resolution: None,
         }
         .command()?;
@@ -427,6 +503,7 @@ mod compatibility {
             identity: &crate::auth::Identity::Microsoft(crate::auth::fixture()),
             memory: crate::memory::Memory::limited(25),
             java: None,
+            tuning: Default::default(),
             resolution: None,
         }
         .command()?;

@@ -963,6 +963,16 @@ mod tests {
         assert!(resources.svg.contains("A&amp;B"));
         assert!(resources.targets.iter().any(|(name, _)| name == "enable:0"));
         art.render(view.route, true, resources.svg)?;
+        view.resources.graph = true;
+        let graph = screen(&state, &mut view, &art);
+        assert!(graph.targets.iter().any(|(name, _)| name == "graph"));
+        art.render(view.route, false, graph.svg)?;
+        view.hub.tab = Tab::Mods;
+        let mods = screen(&state, &mut view, &art);
+        for key in ["remote-kind:3", "remote-kind:4"] {
+            assert!(mods.targets.iter().any(|(name, _)| name == key));
+        }
+        art.render(view.route, true, mods.svg)?;
         view.hub.tab = Tab::Game;
         view.hub.games.push(crate::install::catalog::Game {
             id: "1.20.1".into(),
@@ -1002,10 +1012,21 @@ mod tests {
         );
         art.render(view.route, true, horizon.svg)?;
         view.route = Page::Settings;
-        for (section, key) in ["fullscreen", "prefsort", "licences"].iter().enumerate() {
+        for (section, key) in ["fullscreen", "prefsort", "licences", "tune:check"]
+            .iter()
+            .enumerate()
+        {
             view.section = section;
             let settings = screen(&state, &mut view, &art);
             assert!(settings.targets.iter().any(|(name, _)| name == key));
+            if section == 3 {
+                assert!(
+                    settings
+                        .targets
+                        .iter()
+                        .any(|(name, _)| name == "tune:snapshot")
+                );
+            }
             art.render(view.route, section == 1, settings.svg)?;
         }
         Ok(())

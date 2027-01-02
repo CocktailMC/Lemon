@@ -24,7 +24,9 @@ impl App {
     }
 
     pub(super) fn sync_resources(&mut self) -> Result<()> {
-        if self.view.route != Page::Resources || self.view.hub.tab == Tab::Local {
+        if self.subpage != "resolve"
+            && (self.view.route != Page::Resources || self.view.hub.tab == Tab::Local)
+        {
             self.queue.discard_waiting(self.online.take());
             self.view.hub.loading = false;
         }
@@ -47,6 +49,7 @@ impl App {
             self.queue.discard_waiting(self.scanner.take());
             b.root = Some(root.clone());
             b.inventory = Default::default();
+            b.analyze();
             b.loading = true;
             self.scanner = Some(self.queue.submit("扫描本地资源", Work::Scan, move |_| {
                 Ok(Effect::Inventory(resources::scan(&root)?))
@@ -90,6 +93,10 @@ impl App {
                 b.category = index()?;
                 b.reset();
             }
+            "graph" => {
+                b.graph = !b.graph;
+                b.page = 0;
+            }
             "rnext" => b.page += 1,
             "rprev" => b.page = b.page.saturating_sub(1),
             "unfilter" => b.reset(),
@@ -115,6 +122,7 @@ impl App {
                 }
                 item.enabled = !item.enabled;
                 b.pick = picked;
+                b.analyze();
             }
             "market" => {
                 let category = b.category;
@@ -149,6 +157,7 @@ impl App {
                 let file = &b.selected()?.file;
                 resources::remove(b.root.as_ref().context("请刷新资源")?, b.category, file)?;
                 b.inventory[b.category].remove(b.pick);
+                b.analyze();
                 self.show("");
             }
             "resource-folder" => {
@@ -176,6 +185,27 @@ impl App {
                     p.windowed = std::mem::replace(&mut p.resolution, "全屏".into());
                 }
             }
+            "tune" => {
+                let t = &mut self.state.profiles[i].tuning;
+                match arg {
+                    "heap" => t.initial_heap = !t.initial_heap,
+                    "g1" => {
+                        t.g1 = !t.g1;
+                        if !t.g1 {
+                            t.dedup = false
+                        }
+                    }
+                    "dedup" => {
+                        t.dedup = !t.dedup;
+                        t.g1 |= t.dedup
+                    }
+                    "refs" => t.parallel_refs = !t.parallel_refs,
+                    "log" => t.backup_log = !t.backup_log,
+                    "snapshot" => t.snapshot = !t.snapshot,
+                    "check" => t.check_mods = !t.check_mods,
+                    _ => anyhow::bail!("未知选项"),
+                }
+            }
             "reduce" => self.state.reduce_motion = !self.state.reduce_motion,
             "source" => self.set_source(match arg {
                 "official" => install::Source::Official,
@@ -194,7 +224,9 @@ impl App {
                 self.show("");
             }
             "resetNow" => {
-                if self.view.section == 1 {
+                if self.view.section == 3 {
+                    self.state.profiles[i].tuning = Default::default();
+                } else if self.view.section == 1 {
                     self.state.default_sort = 0;
                     self.state.default_grid = false;
                     self.state.remember = true;
@@ -368,7 +400,9 @@ impl App {
                 }
             }
             "resetSettings" => {
-                let msg = if self.view.section == 0 {
+                let msg = if self.view.section == 3 {
+                    "恢复当前实例的高级启动选项，保留内存、窗口与其他设置。".into()
+                } else if self.view.section == 0 {
                     let p = current()?;
                     format!(
                         "将「{}」的内存恢复为 {} GB，窗口恢复为 1920 × 1080 并关闭全屏。其他实例不受影响。",

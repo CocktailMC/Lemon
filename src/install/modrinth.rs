@@ -1,11 +1,14 @@
 //! Search by the instance's actual parent version. Resolve required projects
 //! before confirmation, and stage the whole download before publishing files.
 use super::*;
+pub mod pack;
 use crate::resources::{self, DIRS};
 use sha2::Sha512;
 use std::collections::{HashMap, HashSet};
 
 const API: &str = "https://api.modrinth.com/v2";
+pub const DATA: usize = 3;
+pub const PACK: usize = 4;
 pub const PAGE: usize = 6;
 #[derive(Debug, Clone)]
 pub struct Project {
@@ -46,11 +49,16 @@ fn read(body: ureq::Body) -> Result<Value> {
 
 impl Filter {
     pub fn search(&self, query: &str, page: usize) -> Result<(Vec<Project>, usize)> {
-        let kind = ["mod", "resourcepack", "shader"][self.category];
+        let kind = ["mod", "resourcepack", "shader", "datapack", "modpack"]
+            .get(self.category)
+            .context("资源类别无效")?;
         let mut facets = vec![
             vec![format!("project_type:{kind}")],
             vec![format!("versions:{}", self.game)],
         ];
+        if self.category == DATA {
+            facets.push(vec!["categories:datapack".into()]);
+        }
         if self.category == 0 {
             ensure!(self.loader != "原版", "请先选择带加载器的实例");
             facets.push(vec![format!("categories:{}", self.loader)]);
@@ -93,15 +101,25 @@ impl Filter {
                 .as_array()
                 .is_some_and(|rows| rows.iter().any(|s| s == value))
         };
-        has("game_versions", &self.game) && (self.category != 0 || has("loaders", &self.loader))
+        has("game_versions", &self.game)
+            && match self.category {
+                0 => has("loaders", &self.loader),
+                DATA => has("loaders", "datapack"),
+                _ => true,
+            }
     }
     fn latest(&self, agent: &Agent, project: &str) -> Result<Value> {
         let mut req = agent
             .get(format!("{API}/project/{project}/version"))
             .query("game_versions", json!([self.game]).to_string())
             .query("include_changelog", "false");
-        if self.category == 0 {
-            req = req.query("loaders", json!([self.loader]).to_string())
+        if matches!(self.category, 0 | DATA) {
+            let loader = if self.category == DATA {
+                "datapack"
+            } else {
+                &self.loader
+            };
+            req = req.query("loaders", json!([loader]).to_string())
         }
         let list = read(req.call()?.into_body())?;
         let versions = list.as_array().context("模组版本列表无效")?;
@@ -113,9 +131,59 @@ impl Filter {
             .with_context(|| format!("{} 没有兼容的版本", project))
     }
     pub fn resolve(&self, project: &str) -> Result<Vec<Download>> {
+        self.walk(&client(), vec![(project.to_string(), None)], HashMap::new())
+    }
+
+    // Resolve exact installed versions by content, never assume a mod ID is a project slug.
+    pub fn repair(&self, root: &Path) -> Result<Vec<Download>> {
         let agent = client();
-        let mut queue = vec![(project.to_string(), None::<String>)];
-        let mut seen = HashMap::<String, String>::new();
+        let mut hashes = vec![];
+        for e in fs::read_dir(root.join("mods"))? {
+            let e = e?;
+            if e.file_type()?.is_file() && e.path().extension().is_some_and(|x| x == "jar") {
+                let mut sha = Sha1::new();
+                io::copy(&mut File::open(e.path())?, &mut sha)?;
+                hashes.push(format!("{:x}", sha.finalize()));
+            }
+        }
+        let mut seen = HashMap::new();
+        let mut queue = vec![];
+        for chunk in hashes.chunks(100) {
+            let body = json!({"hashes":chunk,"algorithm":"sha1"}).to_string();
+            let result = read(
+                agent
+                    .post(format!("{API}/version_files"))
+                    .header("Content-Type", "application/json")
+                    .send(body.as_bytes())?
+                    .into_body(),
+            )?;
+            for hash in chunk {
+                let v = &result[hash];
+                if !self.compatible(v) {
+                    continue;
+                }
+                seen.insert(
+                    field(v, "project_id")?.to_owned(),
+                    field(v, "id")?.to_owned(),
+                );
+                queue.extend(required(v)?);
+            }
+        }
+        let plan = self.walk(&agent, queue, seen)?;
+        ensure!(
+            !plan.is_empty(),
+            "Modrinth 未返回可补齐的必要依赖，请检查停用项和未收录的模组"
+        );
+        Ok(plan)
+    }
+
+    fn walk(
+        &self,
+        agent: &Agent,
+        mut queue: Vec<(String, Option<String>)>,
+        mut seen: HashMap<String, String>,
+    ) -> Result<Vec<Download>> {
+        let installed = seen.len();
         let mut files = vec![];
         while let Some((id, pin)) = queue.pop() {
             ensure!(identity(&id), "无效的项目 ID");
@@ -126,12 +194,12 @@ impl Filter {
                 );
                 continue;
             }
-            ensure!(seen.len() < 48, "依赖数量超出限制");
+            ensure!(seen.len() - installed < 128, "依赖数量超出限制");
             let ver = if let Some(v) = pin {
                 ensure!(identity(&v), "无效的版本 ID");
-                manifest(&agent, &format!("{API}/version/{v}"))?
+                manifest(agent, &format!("{API}/version/{v}"))?
             } else {
-                self.latest(&agent, &id)?
+                self.latest(agent, &id)?
             };
             ensure!(
                 ver["project_id"] == id && self.compatible(&ver),
@@ -139,7 +207,11 @@ impl Filter {
             );
             seen.insert(id, field(&ver, "id")?.into());
             let options = ver["files"].as_array().context("缺少下载文件")?;
-            let ext = if self.category == 0 { ".jar" } else { ".zip" };
+            let ext = match self.category {
+                0 => ".jar",
+                PACK => ".mrpack",
+                _ => ".zip",
+            };
             let info = options
                 .iter()
                 .filter(|v| v["filename"].as_str().is_some_and(|s| s.ends_with(ext)))
@@ -157,17 +229,27 @@ impl Filter {
                 version: text(&ver, "version_number"),
                 info: info.clone(),
             });
-            for dep in ver["dependencies"].as_array().into_iter().flatten() {
-                if dep["dependency_type"] == "required" {
-                    queue.push((
-                        field(dep, "project_id")?.into(),
-                        dep["version_id"].as_str().map(String::from),
-                    ));
-                }
+            if self.category != PACK {
+                queue.extend(required(&ver)?);
             }
         }
         Ok(files)
     }
+}
+
+fn required(ver: &Value) -> Result<Vec<(String, Option<String>)>> {
+    ver["dependencies"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|d| d["dependency_type"] == "required")
+        .map(|d| {
+            Ok((
+                field(d, "project_id")?.into(),
+                d["version_id"].as_str().map(String::from),
+            ))
+        })
+        .collect()
 }
 
 fn mod_id(path: &Path) -> Option<String> {
@@ -191,6 +273,54 @@ fn check_file(path: &Path, info: &Value) -> Result<()> {
     Ok(())
 }
 
+fn fetch_resource(agent: &Agent, item: &Download, path: &Path) -> Result<()> {
+    let size = item.info["size"]
+        .as_u64()
+        .filter(|n| *n > 0 && *n <= 1024 << 20)
+        .context("文件大小无效")?;
+    let mut temp = File::create_new(path)?;
+    let mut input = agent
+        .get(field(&item.info, "url")?)
+        .call()?
+        .into_body()
+        .into_reader()
+        .take(size + 1);
+    ensure!(io::copy(&mut input, &mut temp)? == size, "下载不完整");
+    check_file(path, &item.info)
+}
+
+fn validate_data(path: &Path) -> Result<()> {
+    let zip = zip::ZipArchive::new(File::open(path)?)?;
+    ensure!(
+        zip.file_names().any(|f| f.starts_with("data/"))
+            && resources::metadata(path, 1).is_some_and(|v| v["pack"].is_object()),
+        "不是有效的数据包"
+    );
+    Ok(())
+}
+
+pub fn worlds(root: &Path) -> Result<Vec<String>> {
+    let saves = root.join("saves");
+    ensure!(
+        saves.symlink_metadata().is_ok_and(|m| m.is_dir()),
+        "请先创建游戏存档"
+    );
+    let mut list = vec![];
+    for e in fs::read_dir(saves)? {
+        let e = e?;
+        if e.file_type()?.is_dir()
+            && e.path().join("level.dat").is_file()
+            && let Ok(name) = e.file_name().into_string()
+            && valid_id(&name)
+        {
+            list.push(name)
+        }
+    }
+    list.sort();
+    ensure!(!list.is_empty(), "请先创建游戏存档");
+    Ok(list)
+}
+
 pub fn download(
     root: &Path,
     category: usize,
@@ -200,7 +330,11 @@ pub fn download(
     let first = plan.first().context("没有资源")?;
     let agent = client();
     let _lock = lock_target(root, "resources")?;
-    let dir = root.join(DIRS[category]);
+    let dir = root.join(if category == DATA {
+        "datapacks"
+    } else {
+        DIRS.get(category).context("未知资源类型")?
+    });
     fs::create_dir_all(&dir)?;
     ensure!(dir.symlink_metadata()?.is_dir(), "请检查资源目录是否为链接");
     let staging = tempfile::tempdir_in(&dir)?;
@@ -235,19 +369,10 @@ pub fn download(
             continue;
         }
         let path = staging.path().join(file);
-        let size = item.info["size"]
-            .as_u64()
-            .filter(|n| *n > 0 && *n <= 1024 << 20)
-            .context("文件大小无效")?;
-        let mut temp = File::create_new(&path)?;
-        let mut input = agent
-            .get(field(&item.info, "url")?)
-            .call()?
-            .into_body()
-            .into_reader()
-            .take(size + 1);
-        ensure!(io::copy(&mut input, &mut temp)? == size, "下载不完整");
-        check_file(&path, &item.info)?;
+        fetch_resource(&agent, item, &path)?;
+        if category == DATA {
+            validate_data(&path)?;
+        }
         if category == 0
             && let Some(id) = mod_id(&path)
         {
@@ -276,6 +401,30 @@ pub fn download(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_real_saves_and_data_archives_are_accepted() -> Result<()> {
+        use std::io::Write;
+        let root = tempfile::tempdir()?;
+        let saves = root.path().join("saves");
+        fs::create_dir_all(saves.join("world"))?;
+        fs::create_dir_all(saves.join("empty"))?;
+        fs::write(saves.join("world/level.dat"), [])?;
+        std::os::unix::fs::symlink(saves.join("world"), saves.join("link"))?;
+        assert_eq!(worlds(root.path())?, ["world"]);
+        let path = root.path().join("example.zip");
+        for folder in ["assets", "data"] {
+            let mut z = zip::ZipWriter::new(File::create(&path)?);
+            z.start_file("pack.mcmeta", zip::write::SimpleFileOptions::default())?;
+            z.write_all(br#"{"pack":{"pack_format":15}}"#)?;
+            z.start_file(
+                format!("{folder}/demo/file.json"),
+                zip::write::SimpleFileOptions::default(),
+            )?;
+            z.finish()?;
+            assert_eq!(validate_data(&path).is_ok(), folder == "data");
+        }
+        Ok(())
+    }
     #[test]
     fn checks_loader_and_game_together() {
         let f = Filter {
@@ -320,6 +469,59 @@ mod tests {
         let root = tempfile::tempdir()?;
         let file = download(root.path(), 0, &plan, |s| println!("{s}"))?;
         assert!(root.path().join("mods").join(file).is_file());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod integration {
+    use super::*;
+
+    #[test]
+    #[ignore = "live Modrinth API and CDN"]
+    fn live_modrinth_packs() -> Result<()> {
+        for (category, query) in [(DATA, "terralith"), (PACK, "fabulously optimized")] {
+            let f = Filter {
+                game: "1.20.1".into(),
+                loader: "fabric".into(),
+                category,
+            };
+            let (projects, _) = f.search(query, 0)?;
+            let project = projects
+                .first()
+                .with_context(|| format!("no results for {query}"))?;
+            let plan = f.resolve(&project.id)?;
+            let tmp = tempfile::tempdir()?;
+            if category == DATA {
+                let file = download(tmp.path(), DATA, &plan, |s| println!("{s}"))?;
+                assert!(tmp.path().join("datapacks").join(file).is_file());
+            } else {
+                let path = tmp.path().join("test.mrpack");
+                fetch_resource(&client(), &plan[0], &path)?;
+                let mut zip = zip::ZipArchive::new(File::open(path)?)?;
+                let index: Value = serde_json::from_reader(zip.by_name("modrinth.index.json")?)?;
+                assert_eq!(index["dependencies"]["minecraft"], "1.20.1");
+                println!("{} files", index["files"].as_array().unwrap().len());
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "live Modrinth API and CDN"]
+    fn live_modrinth_repair() -> Result<()> {
+        let f = Filter {
+            game: "1.20.1".into(),
+            loader: "fabric".into(),
+            category: 0,
+        };
+        let plan = f.resolve("YL57xq9U")?;
+        assert!(plan.len() > 1);
+        let tmp = tempfile::tempdir()?;
+        download(tmp.path(), 0, &plan[..1], |s| println!("{s}"))?;
+        let repair = f.repair(tmp.path())?;
+        assert_eq!(repair.len(), plan.len() - 1);
+        download(tmp.path(), 0, &repair, |s| println!("{s}"))?;
         Ok(())
     }
 }

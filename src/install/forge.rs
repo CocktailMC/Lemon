@@ -527,6 +527,7 @@ mod tests {
                 identity: &crate::auth::Identity::Microsoft(crate::auth::fixture()),
                 memory: crate::memory::Memory::limited(25),
                 java: Some(&java),
+                tuning: Default::default(),
                 resolution: None,
             }
             .command()?;

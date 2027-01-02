@@ -118,6 +118,90 @@ impl Screen {
             self.footer("暂无实例", "cube");
             return;
         };
+        if b.graph {
+            self.instance_choice(p, 56);
+            self.action_box(931, 234, 184, "返回模组列表", "graph", false);
+            if !b.loading && p.loader() != "原版" {
+                self.action_box(1130, 234, 254, "从 Modrinth 补齐依赖", "repair-mod", true);
+            }
+            let graph = &b.dependencies;
+            self.text(
+                377,
+                264,
+                &format!(
+                    "依赖拓扑    /    {} 条关系    ·    缺失 {}    ·    未识别 {}",
+                    graph.edges.len(),
+                    graph.missing.len(),
+                    graph.unknown
+                ),
+                "B17",
+                K,
+            );
+            let pages = graph.edges.len().div_ceil(7).max(1);
+            b.page = b.page.min(pages - 1);
+            if graph.edges.is_empty() {
+                self.resource_empty(
+                    if b.loading {
+                        "正在读取模组…"
+                    } else {
+                        "未发现模组之间的必需依赖"
+                    },
+                    "",
+                    "",
+                )
+            }
+            let rows = &graph.edges[(b.page * 7)..graph.edges.len().min((b.page + 1) * 7)];
+            // Share the source node across its outgoing edges on this page.
+
+            for (i, e) in rows.iter().enumerate() {
+                let y = 315 + i as i32 * 73;
+                if i == 0 || rows[i - 1].from != e.from {
+                    let count = rows[i..]
+                        .iter()
+                        .take_while(|edge| edge.from == e.from)
+                        .count() as i32;
+                    let center = y + 26 + (count - 1) * 73 / 2;
+                    self.border(56, center - 26, 425, 51, L, 1.);
+                    self.text(75, center + 6, &shorten(&e.from, 34), "B17", K);
+                    self.line(481, center, 546, center, K, 1.3);
+                    if count > 1 {
+                        self.line(546, y + 26, 546, y + 26 + (count - 1) * 73, K, 1.3);
+                    }
+                }
+                self.border(630, y, 425, 51, L, 1.);
+                self.text(649, y + 32, &shorten(&e.to, 34), "B17", K);
+                self.line(546, y + 26, 613, y + 26, K, 1.3);
+                self.icon("arrow", 616, y + 26, 22, K, "none");
+                self.text(1073, y + 32, &shorten(&e.range, 17), "M14", G);
+                if e.status != "已安装" {
+                    self.fill(1270, y, 114, 51, Y)
+                }
+                self.label(
+                    1327,
+                    y + 32,
+                    e.status,
+                    "B16",
+                    if e.status == "已安装" { G } else { INK },
+                    "middle",
+                );
+            }
+            self.footer("模组 → 必需前置   /   按 ID 匹配，版本范围仅供参考", "mod");
+            if pages > 1 {
+                self.icon("back", 670, 865, 20, K, "none");
+                self.hit(646, 841, 46, 46, "rprev");
+                self.label(
+                    762,
+                    870,
+                    &format!("{} / {pages}", b.page + 1),
+                    "M15",
+                    K,
+                    "middle",
+                );
+                self.icon("arrow", 850, 865, 20, K, "none");
+                self.hit(827, 841, 46, 46, "rnext");
+            }
+            return;
+        }
         self.resource_toolbar(p, b);
         let (rows, pages) = b.visible();
         if rows.is_empty() {
@@ -192,6 +276,16 @@ impl Screen {
             ),
             "mod",
         );
+        if b.category == 0 && !b.loading {
+            self.action_box(
+                302,
+                842,
+                235,
+                &format!("依赖拓扑   ·   缺失 {}", b.dependencies.missing.len()),
+                "graph",
+                !b.dependencies.missing.is_empty(),
+            );
+        }
         if pages > 1 {
             self.icon("back", 610, 864, 20, if b.page > 0 { K } else { L }, "none");
             self.hit(587, 841, 46, 46, "rprev");
@@ -286,7 +380,10 @@ impl Screen {
         let state = model.state;
         let current = state.profiles.get(state.current);
         self.line(56, 252, 353, 252, K, 1.3);
-        for (j, name) in ["实例参数", "启动器偏好", "关于"].iter().enumerate() {
+        for (j, name) in ["实例参数", "启动器偏好", "关于", "高级启动"]
+            .iter()
+            .enumerate()
+        {
             let y = 253 + j as i32 * 83;
             let on = j == section;
             if on {
@@ -318,7 +415,7 @@ impl Screen {
             self.end(330, 780, "JSON", "M13", G);
             self.hit(56, 748, 297, 54, "studio-export");
         }
-        if section == 1 || (section == 0 && current.is_some()) {
+        if section == 1 || (matches!(section, 0 | 3) && current.is_some()) {
             self.icon("checkring", 1067, 170, 20, G, "none");
             self.text(1087, 176, "自动保存", "C15", G);
             self.border(1212, 142, 172, 55, K, 1.4);
@@ -330,6 +427,73 @@ impl Screen {
         match section {
             1 => self.preferences(state),
             2 => self.about(),
+            3 if current.is_some() => {
+                let p = current.unwrap();
+                let t = p.tuning;
+                self.text(426, 299, &shorten(&p.name, 18), "B22", K);
+                self.icon("down", 760, 292, 18, K, "none");
+                self.hit(426, 263, 360, 58, "choose");
+                self.end(
+                    1384,
+                    299,
+                    "仅对当前实例生效    /    适用于 HotSpot JVM",
+                    "C15",
+                    G,
+                );
+                for (i, (label, note, on, key)) in [
+                    (
+                        "JVM 类快照",
+                        "Java 17+ · 正常退出后生成，下次启动复用已加载的类。",
+                        t.snapshot,
+                        "snapshot",
+                    ),
+                    (
+                        "初始堆内存",
+                        "启动时预留最大堆的 50%，会增加初始内存占用。",
+                        t.initial_heap,
+                        "heap",
+                    ),
+                    (
+                        "G1 垃圾收集器",
+                        "显式选择 G1，关闭后沿用 Java 默认值。",
+                        t.g1,
+                        "g1",
+                    ),
+                    (
+                        "字符串去重",
+                        "减少重复字符串占用，同时启用 G1。",
+                        t.dedup,
+                        "dedup",
+                    ),
+                    (
+                        "并行引用处理",
+                        "让多个 GC 工作线程共同处理引用。",
+                        t.parallel_refs,
+                        "refs",
+                    ),
+                    (
+                        "保留上次日志",
+                        "启动前将日志轮换为 lemon.previous.log。",
+                        t.backup_log,
+                        "log",
+                    ),
+                    (
+                        "启动前检查模组",
+                        "缺失或停用必需前置时阻止启动，可能增加耗时。",
+                        t.check_mods,
+                        "check",
+                    ),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    let y = 333 + i as i32 * 69;
+                    self.line(426, y, 1384, y, L, 1.);
+                    self.text(426, y + 41, label, "B18", K);
+                    self.text(640, y + 41, note, "C15", G);
+                    self.switch(1348, y + 35, *on, &format!("tune:{key}"));
+                }
+            }
             _ => {
                 if let Some(p) = current {
                     self.parameters(p, model.root)
@@ -421,8 +585,8 @@ impl Screen {
     fn preferences(&mut self, state: &Settings) {
         self.text(426, 302, "启动器偏好", "B28", K);
         self.end(1384, 299, "对所有实例生效", "C15", G);
-        self.text(74, 558, "深色模式", "B17", K);
-        self.switch(317, 552, state.dark, "theme");
+        self.text(74, 629, "深色模式", "B17", K);
+        self.switch(317, 623, state.dark, "theme");
         self.line(426, 333, 1384, 333, L, 1.);
         for (i, (name, note)) in [
             (

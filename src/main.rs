@@ -43,6 +43,9 @@ struct Args {
     list: bool,
     #[arg(long, group = "action")]
     play: Option<String>,
+    /// 在正常退出后创建 JVM 类快照，后续启动自动复用
+    #[arg(long, requires = "play")]
+    snapshot: bool,
     /// 使用系统密钥环中仍有效的已验证会话，不发起在线登录
     #[arg(long, requires = "play")]
     offline: bool,
@@ -129,6 +132,8 @@ fn main() -> Result<()> {
                 |s| eprintln!("{s}"),
             )?)
         };
+        let mut tuning = i.map(|idx| state.profiles[idx].tuning).unwrap_or_default();
+        tuning.snapshot |= opts.snapshot;
         let launch = game::Launch {
             root: &root,
             dir: &dir,
@@ -139,8 +144,18 @@ fn main() -> Result<()> {
                 .or_else(|| i.map(|idx| state.profiles[idx].memory))
                 .unwrap_or_else(|| memory::Memory::limited(40)),
             java: java.as_deref(),
+            tuning,
             resolution: i.map(|idx| state.profiles[idx].resolution.as_str()),
         };
+        if tuning.snapshot {
+            use std::os::unix::process::ExitStatusExt;
+            let status = launch.run(|| {}, |s| eprintln!("{s}"))?;
+            std::process::exit(
+                status
+                    .code()
+                    .unwrap_or_else(|| 128 + status.signal().unwrap_or(1)),
+            )
+        }
         return Err(launch.command()?.exec()).context("无法启动 Java");
     }
     ui::run(root, anchor, opts)

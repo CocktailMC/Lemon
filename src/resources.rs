@@ -1,6 +1,8 @@
 //! Local resources. Only inspect metadata in archives, never extract or execute them.
+pub mod graph;
 use crate::profiles::valid_id;
 use anyhow::{Context, Result, ensure};
+use rayon::prelude::*;
 use serde_json::Value;
 use std::{
     fs::{self, File},
@@ -14,6 +16,7 @@ pub const DIRS: [&str; 3] = ["mods", "resourcepacks", "shaderpacks"];
 pub const CONDITIONS: [&str; 3] = ["全部状态", "已启用", "已停用"];
 
 pub struct Item {
+    pub module: graph::Mod,
     pub file: String,
     pub name: String,
     pub version: String,
@@ -60,7 +63,7 @@ pub(crate) fn metadata(path: &Path, category: usize) -> Option<Value> {
                 value => value.map(String::from),
             };
             return Some(
-                serde_json::json!({"id":id,"name":info["displayName"],"description":info["description"],"version":version}),
+                serde_json::json!({"mods":doc["mods"],"dependencies":doc["dependencies"],"id":id,"name":info["displayName"],"description":info["description"],"version":version}),
             );
         }
     }
@@ -224,6 +227,11 @@ impl Item {
         };
         let enabled = !file.ends_with(".disabled");
         Self {
+            module: if category == 0 {
+                graph::Mod::read(&data, &dir.join(&file))
+            } else {
+                Default::default()
+            },
             file,
             name,
             version,
@@ -236,14 +244,21 @@ impl Item {
 }
 
 pub type Inventory = [Vec<Item>; 3];
+pub fn scan_mods(root: &Path) -> Result<Vec<Item>> {
+    Ok(scan_dirs(root, 1)?.into_iter().next().unwrap())
+}
 pub fn scan(root: &Path) -> Result<Inventory> {
+    scan_dirs(root, DIRS.len())
+}
+fn scan_dirs(root: &Path, count: usize) -> Result<Inventory> {
     let mut inventory = Inventory::default();
-    for (i, items) in inventory.iter_mut().enumerate() {
+    for (i, items) in inventory.iter_mut().take(count).enumerate() {
         let dir = root.join(DIRS[i]);
         let entries = match fs::read_dir(&dir) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
             other => other.with_context(|| format!("无法读取 {}", dir.display()))?,
         };
+        let mut files = vec![];
         for entry in entries {
             let entry = entry?;
             let Ok(file) = entry.file_name().into_string() else {
@@ -251,9 +266,13 @@ pub fn scan(root: &Path) -> Result<Inventory> {
             };
             let base = file.strip_suffix(".disabled").unwrap_or(&file);
             if valid_id(&file) && base.ends_with(extension(i)) && entry.file_type()?.is_file() {
-                items.push(Item::read(&dir, file, i));
+                files.push(file);
             }
         }
+        *items = files
+            .into_par_iter()
+            .map(|file| Item::read(&dir, file, i))
+            .collect();
         items.sort_by_cached_key(|m| (m.name.to_lowercase(), m.file.clone()));
     }
     Ok(inventory)
@@ -261,6 +280,8 @@ pub fn scan(root: &Path) -> Result<Inventory> {
 
 #[derive(Default)]
 pub struct Browser {
+    pub graph: bool,
+    pub dependencies: graph::Graph,
     pub root: Option<PathBuf>,
     pub inventory: Inventory,
     pub category: usize,
@@ -274,6 +295,9 @@ pub struct Browser {
 }
 
 impl Browser {
+    pub fn analyze(&mut self) {
+        self.dependencies = graph::Graph::build(&self.inventory[0]);
+    }
     pub fn items(&self) -> &[Item] {
         &self.inventory[self.category]
     }
@@ -281,6 +305,7 @@ impl Browser {
         self.items().get(self.pick).context("请重新选择资源")
     }
     pub fn reset(&mut self) {
+        self.graph = false;
         self.condition = 0;
         self.query.clear();
         self.page = 0;
@@ -383,6 +408,87 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn bundled_fabric_modules_provide_dependencies_without_extraction() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("mods");
+        fs::create_dir(&dir)?;
+        let inner = root.path().join("inner.jar");
+        archive(&inner, "fabric.mod.json", r#"{"id":"api-part"}"#)?;
+        let mut z = zip::ZipWriter::new(File::create(dir.join("provider.jar"))?);
+        z.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default())?;
+        z.write_all(br#"{"id":"api","jars":[{"file":"nested/inner.jar"}]}"#)?;
+        z.start_file("nested/inner.jar", zip::write::SimpleFileOptions::default())?;
+        z.write_all(&fs::read(inner)?)?;
+        z.finish()?;
+        archive(
+            &dir.join("client.jar"),
+            "fabric.mod.json",
+            r#"{"id":"client","depends":{"api-part":"*"}}"#,
+        )?;
+        let g = graph::Graph::build(&scan_mods(root.path())?);
+        assert_eq!(g.edges.len(), 1);
+        assert!(g.missing.is_empty());
+        assert!(!dir.join("nested").exists());
+        Ok(())
+    }
+    #[test]
+    fn required_edges_are_ordered_and_recomputed_after_toggle() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let dir = root.path().join("mods");
+        fs::create_dir(&dir)?;
+        archive(
+            &dir.join("a.jar"),
+            "fabric.mod.json",
+            r#"{"id":"a","depends":{"alias":"*","minecraft":"1","java":"17","off":"*"},"suggests":{"optional":"*"} }"#,
+        )?;
+        archive(
+            &dir.join("off.jar.disabled"),
+            "fabric.mod.json",
+            r#"{"id":"off"}"#,
+        )?;
+        archive(
+            &dir.join("b.jar"),
+            "quilt.mod.json",
+            r#"{"quilt_loader":{"id":"b","provides":["alias"],"depends":[{"id":"c","versions":">=2"},{"id":"unused","optional":true}]}}"#,
+        )?;
+        archive(
+            &dir.join("c.jar"),
+            "META-INF/neoforge.mods.toml",
+            r#"
+[[mods]]
+modId="c"
+[[dependencies.c]]
+modId="missing"
+type="required"
+versionRange="[3,)"
+[[dependencies.c]]
+modId="other"
+type="optional"
+[[dependencies.c]]
+modId="server"
+side="SERVER"
+mandatory=true
+"#,
+        )?;
+        let analyze = || -> Result<_> { Ok(graph::Graph::build(&scan_mods(root.path())?)) };
+        let g = analyze()?;
+        assert_eq!(g.edges.len(), 4);
+        assert_eq!(g.edges[0].range, "[3,)");
+        assert_eq!(g.edges[1].to, "c");
+        assert!(g.disabled.contains("off"));
+        assert_eq!(g.missing.into_iter().collect::<Vec<_>>(), ["missing"]);
+        toggle_resource(&dir, "off.jar.disabled")?;
+        archive(
+            &dir.join("missing.jar"),
+            "fabric.mod.json",
+            r#"{"id":"missing","depends":{"a":"*"}}"#,
+        )?;
+        let g = analyze()?;
+        assert!(g.missing.is_empty() && g.disabled.is_empty());
+        assert!(g.edges.iter().any(|e| e.status == "循环"));
+        Ok(())
+    }
     #[test]
     fn forge_manifests_identify_downloaded_mods() -> Result<()> {
         let tmp = tempfile::tempdir()?;

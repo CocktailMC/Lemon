@@ -39,7 +39,9 @@ impl Work {
     fn conflicts(&self, other: &Self) -> bool {
         match (self, other) {
             (Self::Launch(_, a), Self::Launch(_, b)) => a == b,
-            (Self::Resource(_, a), Self::Resource(_, b)) => a == b,
+            (Self::Resource(_, a), Self::Launch(_, b))
+            | (Self::Launch(_, a), Self::Resource(_, b))
+            | (Self::Resource(_, a), Self::Resource(_, b)) => a == b,
             _ => !self.transient() && self == other,
         }
     }
@@ -50,8 +52,9 @@ pub(super) enum Effect {
     Inventory(crate::resources::Inventory),
     Identity(crate::auth::Identity),
     Installed(String),
-    Exited,
-    Created(Profile),
+    Exited(String),
+    Created(Box<Profile>),
+    Pack(Box<install::modrinth::pack::Prepared>),
     Java,
     Resource(PathBuf, usize, String),
     Horizon(install::horizon::Status),
@@ -432,6 +435,7 @@ impl App {
             Effect::Inventory(inventory) => {
                 let b = &mut self.view.resources;
                 b.inventory = inventory;
+                b.analyze();
                 if let Some(file) = b.focus_file.take()
                     && let Some(i) = b.items().iter().position(|m| m.file == file)
                 {
@@ -449,7 +453,8 @@ impl App {
                     "已登录".into()
                 }
             }
-            Effect::Exited => "游戏已关闭".into(),
+            Effect::Exited(detail) if detail.is_empty() => "游戏已关闭".into(),
+            Effect::Exited(detail) => format!("游戏已关闭 · {detail}"),
             Effect::Installed(version) => {
                 let mut next = self.state.clone();
                 let p = next
@@ -467,11 +472,17 @@ impl App {
                 self.state = next;
                 format!("{version} 安装完成")
             }
+            Effect::Pack(pack) => {
+                self.versions = pack.publish(&self.root, &mut self.state)?;
+                let p = self.state.profiles.last().context("未能创建实例")?;
+                link = Some(p.id);
+                format!("{} 已加入实例库", p.name)
+            }
             Effect::Created(p) => {
                 let mut next = self.state.clone();
                 let selected = next.current;
                 let keep = !next.profiles.is_empty();
-                next.insert(p, true)?;
+                next.insert(*p, true)?;
                 let p = &next.profiles[next.current];
                 link = Some(p.id);
                 let label = format!("{} 已加入实例库", p.name);

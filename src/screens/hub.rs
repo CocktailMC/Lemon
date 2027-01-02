@@ -1,6 +1,5 @@
 use super::*;
 use crate::install::{catalog, horizon, jdk, modrinth};
-use crate::resources::CATEGORIES;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -22,6 +21,7 @@ pub struct Hub {
     pub builds: Vec<String>,
     pub build: usize,
     pub category: usize,
+    pub worlds: Vec<String>,
     pub projects: Vec<modrinth::Project>,
     pub total: usize,
     pub page: usize,
@@ -431,11 +431,14 @@ impl Screen {
                     return;
                 };
                 self.instance_choice(profile, 56);
-                for (i, label) in CATEGORIES.iter().enumerate() {
+                for (i, label) in ["模组", "资源包", "光影", "数据包", "整合包"]
+                    .iter()
+                    .enumerate()
+                {
                     self.action_box(
-                        379 + i as i32 * 115,
+                        352 + i as i32 * 89,
                         234,
-                        105,
+                        83,
                         label,
                         &format!("remote-kind:{i}"),
                         i == h.category,
@@ -479,7 +482,17 @@ impl Screen {
                     self.end(
                         1384,
                         676,
-                        &format!("{}   /   {}", shorten(&profile.name, 23), profile.loader()),
+                        &match h.category {
+                            modrinth::PACK => {
+                                format!("新建独立实例   /   {}", profile.game_version())
+                            }
+                            modrinth::DATA => {
+                                format!("{}   /   选择存档", shorten(&profile.name, 18))
+                            }
+                            _ => {
+                                format!("{}   /   {}", shorten(&profile.name, 23), profile.loader())
+                            }
+                        },
                         "B16",
                         K,
                     );

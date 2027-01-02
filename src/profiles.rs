@@ -25,6 +25,18 @@ fn default_size() -> String {
     SIZES[2].into()
 }
 
+#[derive(Serialize, Deserialize, Debug, Default, Clone, Copy, PartialEq)]
+#[serde(default)]
+pub struct Tuning {
+    pub initial_heap: bool,
+    pub g1: bool,
+    pub dedup: bool,
+    pub parallel_refs: bool,
+    pub backup_log: bool,
+    pub check_mods: bool,
+    pub snapshot: bool,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 pub struct Profile {
     #[serde(default)]
@@ -35,6 +47,8 @@ pub struct Profile {
     #[serde(default)]
     pub jdk: Option<u64>,
     pub memory: Memory,
+    #[serde(default)]
+    pub tuning: Tuning,
     pub isolated: bool,
     // Some launchers keep saves alongside the version metadata.
     #[serde(default)]
@@ -59,6 +73,7 @@ impl Profile {
             version: version.into(),
             jdk: None,
             memory: Memory::preset(0),
+            tuning: Default::default(),
             isolated: true,
             version_dir: false,
             detected: None,
@@ -164,7 +179,7 @@ impl Profile {
             &serde_json::json!({
                 "format":"cocktail-lemon-instance","schema":1,"instance":{
                     "name":self.name, "art":0, "version":self.version,"loader":self.loader(),
-                    "java":self.java(root),"ram":self.memory,"resolution":self.resolution,"mods":[],"disabled":[]
+                    "java":self.java(root),"ram":self.memory,"tuning":self.tuning,"resolution":self.resolution,"mods":[],"disabled":[]
                 }
             }),
         )?;
@@ -186,6 +201,9 @@ impl Profile {
         let cfg = &doc["instance"];
         let mut p = Self::new(cfg["version"].as_str().context("缺少版本")?);
         p.name = cfg["name"].as_str().context("缺少实例名称")?.trim().into();
+        if let Some(v) = cfg.get("tuning") {
+            p.tuning = serde_json::from_value(v.clone())?;
+        }
         p.memory = serde_json::from_value(cfg["ram"].clone()).context("无效内存配置")?;
         p.resolution = cfg["resolution"].as_str().context("缺少窗口大小")?.into();
         p.valid()?;
@@ -341,6 +359,9 @@ pub fn installed(root: &Path) -> Result<Vec<String>> {
 
 impl Settings {
     pub fn load(root: &Path) -> Result<Self> {
+        Ok(Self::load_with_versions(root)?.0)
+    }
+    pub fn load_with_versions(root: &Path) -> Result<(Self, Vec<String>)> {
         match fs::read(root.join("lemon.json")) {
             Ok(bytes) => {
                 let mut state: Self =
@@ -360,8 +381,8 @@ impl Settings {
                     profile.memory = profile.memory.min(Memory::maximum());
                 }
                 state.validate()?;
-                state.discover(root)?;
-                Ok(state)
+                let versions = state.discover(root)?;
+                Ok((state, versions))
             }
             Err(e) if e.kind() == ErrorKind::NotFound => {
                 let mut state = Self {
@@ -380,8 +401,8 @@ impl Settings {
                     default_sort: 0,
                     download_source: Default::default(),
                 };
-                state.discover(root)?;
-                Ok(state)
+                let versions = state.discover(root)?;
+                Ok((state, versions))
             }
             Err(e) => Err(e.into()),
         }
